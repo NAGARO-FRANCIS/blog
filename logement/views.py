@@ -1,12 +1,18 @@
 import calendar as calendar_module
+import uuid
 from datetime import date, timedelta
 
 from django.contrib import messages
+from django.contrib.auth import authenticate, login
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import User
+from django.contrib.auth.views import redirect_to_login
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q, Sum, Avg, Count
 from django.shortcuts import render, redirect, get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_http_methods, require_POST
@@ -14,12 +20,22 @@ from django.http import Http404, JsonResponse
 from accounts.decorators import verified_identity_required
 from accounts.models import Profile
 from .forms import (
-    EtablissementForm, LogementProprietaireForm, LogementTouristeForm, LogementHotelForm,
+    InvitationEmployeEtablissementForm, InvitationEmployeInscriptionForm, EtablissementForm,
+    LogementProprietaireForm, LogementTouristeForm, LogementHotelForm,
     LogementResidenceForm, BlocageCalendrierForm, RechercheLogementForm, PhotoLogementFormSet,
     VideoLogementFormSet, LogementTypeFormSet,
 )
+from .invitations import send_establishment_invitation
+from .access import (
+    OWNER_ROLE,
+    ROLE_PERMISSIONS,
+    accessible_professional_logements,
+    ensure_owner_establishment,
+    require_establishment_permission,
+)
 from .models import (
-    BlocageCalendrier, Etablissement, FavoriLogement, Logement, PhotoLogement, Reservation,
+    BlocageCalendrier, EmployeEtablissement, Etablissement, FavoriLogement,
+    InvitationEmployeEtablissement, Logement, PhotoLogement, Reservation,
     VideoLogement, Paiement, AvisLogement,
 )
 
@@ -1235,6 +1251,279 @@ def supprimer_logement(request, id):
 # ── DASHBOARDS ────────────────────────────────────────────────────────
 
 @login_required
+def equipe_etablissement(request):
+    etablissement = ensure_owner_establishment(request.user)
+    if etablissement is None:
+        raise PermissionDenied
+
+    if request.method == 'POST' and request.POST.get('action') == 'retirer':
+        employe = get_object_or_404(
+            EmployeEtablissement,
+            pk=request.POST.get('employe_id'),
+            etablissement=etablissement,
+        )
+        employe.delete()
+        messages.success(request, _('Le compte a été retiré de l’équipe.'))
+        return redirect('logement:equipe_etablissement')
+
+    if request.method == 'POST' and request.POST.get('action') == 'changer_role':
+        employe = get_object_or_404(
+            EmployeEtablissement,
+            pk=request.POST.get('employe_id'),
+            etablissement=etablissement,
+        )
+        new_role = request.POST.get('role')
+        valid_roles = dict(EmployeEtablissement.ROLE_CHOICES)
+        if new_role not in valid_roles:
+            messages.error(request, _('Cette fonction n’est pas valide.'))
+        else:
+            employe.role = new_role
+            employe.save(update_fields=['role'])
+            messages.success(request, _('La fonction du membre a été mise à jour.'))
+        return redirect('logement:equipe_etablissement')
+
+    action = request.POST.get('action', '') if request.method == 'POST' else ''
+    if request.method == 'POST' and action in ('renvoyer_invitation', 'annuler_invitation'):
+        invitation = get_object_or_404(
+            InvitationEmployeEtablissement,
+            pk=request.POST.get('invitation_id'),
+            etablissement=etablissement,
+            accepted_at__isnull=True,
+            revoked_at__isnull=True,
+        )
+        if action == 'annuler_invitation':
+            invitation.revoked_at = timezone.now()
+            invitation.save(update_fields=['revoked_at'])
+            messages.success(request, _('L’invitation a été annulée.'))
+        else:
+            invitation.token = uuid.uuid4()
+            invitation.expires_at = timezone.now() + timedelta(days=7)
+            invitation.save(update_fields=['token', 'expires_at'])
+            if send_establishment_invitation(request, invitation):
+                messages.success(request, _('Une nouvelle invitation a été envoyée.'))
+            else:
+                messages.error(
+                    request,
+                    _('L’invitation n’a pas pu être envoyée. Vérifiez la configuration e-mail puis réessayez.'),
+                )
+        return redirect('logement:equipe_etablissement')
+
+    form = InvitationEmployeEtablissementForm(
+        request.POST if request.method == 'POST' and action in ('', 'inviter') else None,
+        proprietaire=request.user,
+    )
+    if request.method == 'POST' and action in ('', 'inviter') and form.is_valid():
+        email = form.cleaned_data['email']
+        now = timezone.now()
+        invitation = None
+        try:
+            with transaction.atomic():
+                invitation = InvitationEmployeEtablissement.objects.select_for_update().filter(
+                    email__iexact=email,
+                    accepted_at__isnull=True,
+                    revoked_at__isnull=True,
+                ).first()
+                if invitation and invitation.etablissement_id != etablissement.pk:
+                    form.add_error(
+                        'email',
+                        _('Une invitation en attente existe déjà pour cette adresse.'),
+                    )
+                    invitation = None
+                elif invitation:
+                    invitation.role = form.cleaned_data['role']
+                    invitation.invited_by = request.user
+                    invitation.token = uuid.uuid4()
+                    invitation.expires_at = now + timedelta(days=7)
+                    invitation.save(update_fields=[
+                        'role', 'invited_by', 'token', 'expires_at',
+                    ])
+                else:
+                    invitation = InvitationEmployeEtablissement.objects.create(
+                        etablissement=etablissement,
+                        email=email,
+                        role=form.cleaned_data['role'],
+                        invited_by=request.user,
+                        expires_at=now + timedelta(days=7),
+                    )
+        except IntegrityError:
+            invitation = None
+            form.add_error(
+                'email',
+                _('Une invitation pour cette adresse vient d’être créée. Actualisez la page puis réessayez.'),
+            )
+        if invitation:
+            if send_establishment_invitation(request, invitation):
+                messages.success(request, _('L’invitation a été envoyée à %(email)s.') % {'email': email})
+            else:
+                messages.error(
+                    request,
+                    _('L’invitation a été enregistrée, mais l’e-mail n’a pas pu être envoyé. Vous pouvez réessayer depuis la liste des invitations.'),
+                )
+            return redirect('logement:equipe_etablissement')
+
+    return render(request, 'logement/equipe_etablissement.html', {
+        'etablissement': etablissement,
+        'employes': etablissement.employes.select_related('user'),
+        'invitations': etablissement.invitations_employes.filter(
+            accepted_at__isnull=True,
+            revoked_at__isnull=True,
+        ),
+        'form': form,
+        'role_choices': EmployeEtablissement.ROLE_CHOICES,
+    })
+
+
+def _invitation_error(invitation):
+    if invitation.accepted_at:
+        return _('Cette invitation a déjà été utilisée.')
+    if invitation.revoked_at:
+        return _('Cette invitation a été annulée par l’établissement.')
+    if invitation.expires_at <= timezone.now():
+        return _('Cette invitation a expiré. Demandez au propriétaire de vous en envoyer une nouvelle.')
+    return None
+
+
+def accepter_invitation_employe(request, token):
+    invitation = get_object_or_404(
+        InvitationEmployeEtablissement.objects.select_related('etablissement'),
+        token=token,
+    )
+    invitation_error = _invitation_error(invitation)
+    if invitation_error:
+        return render(
+            request,
+            'logement/accepter_invitation_employe.html',
+            {'invitation': invitation, 'invitation_error': invitation_error},
+            status=410,
+        )
+
+    existing_user = User.objects.filter(email__iexact=invitation.email).first()
+    if existing_user:
+        if request.user.is_authenticated and request.user.pk != existing_user.pk:
+            raise PermissionDenied
+        if not existing_user.is_active:
+            return render(request, 'logement/accepter_invitation_employe.html', {
+                'invitation': invitation,
+                'existing_user': existing_user,
+            })
+        if not request.user.is_authenticated:
+            return redirect_to_login(
+                request.get_full_path(),
+                login_url=reverse('accounts:login'),
+            )
+    elif request.user.is_authenticated:
+        raise PermissionDenied
+
+    form = InvitationEmployeInscriptionForm(
+        request.POST if request.method == 'POST' else None,
+    )
+    if request.method == 'POST' and existing_user:
+        if request.POST.get('action') != 'accepter':
+            raise PermissionDenied
+        try:
+            with transaction.atomic():
+                locked_invitation = InvitationEmployeEtablissement.objects.select_for_update().get(
+                    pk=invitation.pk,
+                )
+                invitation_error = _invitation_error(locked_invitation)
+                if invitation_error:
+                    return render(request, 'logement/accepter_invitation_employe.html', {
+                        'invitation': locked_invitation,
+                        'invitation_error': invitation_error,
+                    }, status=410)
+                if (
+                    Etablissement.objects.filter(proprietaire=existing_user).exists()
+                    or EmployeEtablissement.objects.filter(user=existing_user).exists()
+                ):
+                    return render(request, 'logement/accepter_invitation_employe.html', {
+                        'invitation': locked_invitation,
+                        'invitation_error': _('Ce compte est déjà rattaché à un établissement.'),
+                    }, status=409)
+                EmployeEtablissement.objects.create(
+                    etablissement=locked_invitation.etablissement,
+                    user=existing_user,
+                    role=locked_invitation.role,
+                )
+                locked_invitation.accepted_at = timezone.now()
+                locked_invitation.save(update_fields=['accepted_at'])
+        except IntegrityError:
+            messages.error(request, _('Cette invitation ne peut plus être acceptée. Contactez le propriétaire.'))
+            return redirect('accounts:dashboard')
+        messages.success(request, _('Vous avez rejoint l’équipe de %(name)s.') % {
+            'name': invitation.etablissement.nom,
+        })
+        return redirect('accounts:dashboard')
+
+    if request.method == 'POST' and form.is_valid():
+        try:
+            with transaction.atomic():
+                locked_invitation = InvitationEmployeEtablissement.objects.select_for_update().get(
+                    pk=invitation.pk,
+                )
+                invitation_error = _invitation_error(locked_invitation)
+                if invitation_error:
+                    return render(request, 'logement/accepter_invitation_employe.html', {
+                        'invitation': locked_invitation,
+                        'invitation_error': invitation_error,
+                    }, status=410)
+                if User.objects.filter(email__iexact=locked_invitation.email).exists():
+                    form.add_error(
+                        None,
+                        _('Un compte existe déjà pour cette adresse. Connectez-vous avec ce compte pour accepter l’invitation.'),
+                    )
+                    return render(request, 'logement/accepter_invitation_employe.html', {
+                        'invitation': locked_invitation,
+                        'form': form,
+                    }, status=409)
+                user = form.save(
+                    email=locked_invitation.email,
+                    etablissement_nom=locked_invitation.etablissement.nom,
+                )
+                if (
+                    Etablissement.objects.filter(proprietaire=user).exists()
+                    or EmployeEtablissement.objects.filter(user=user).exists()
+                ):
+                    raise IntegrityError('The new employee account is already assigned.')
+                EmployeEtablissement.objects.create(
+                    etablissement=locked_invitation.etablissement,
+                    user=user,
+                    role=locked_invitation.role,
+                )
+                locked_invitation.accepted_at = timezone.now()
+                locked_invitation.save(update_fields=['accepted_at'])
+        except IntegrityError:
+            form.add_error(
+                None,
+                _('Le compte n’a pas pu être rattaché à cet établissement. Contactez le propriétaire.'),
+            )
+            return render(request, 'logement/accepter_invitation_employe.html', {
+                'invitation': invitation,
+                'form': form,
+            }, status=409)
+
+        authenticated_user = authenticate(
+            request,
+            username=user.get_username(),
+            password=form.cleaned_data['password1'],
+        )
+        if authenticated_user:
+            login(request, authenticated_user)
+        else:
+            messages.success(request, _('Votre compte a été créé. Connectez-vous pour accéder à votre espace.'))
+            return redirect('accounts:login')
+        messages.success(request, _('Vous avez rejoint l’équipe de %(name)s.') % {
+            'name': invitation.etablissement.nom,
+        })
+        return redirect('accounts:dashboard')
+
+    return render(request, 'logement/accepter_invitation_employe.html', {
+        'invitation': invitation,
+        'existing_user': existing_user,
+        'form': form,
+    })
+
+
+@login_required
 def mes_logements(request):
     logements = Logement.objects.filter(proprietaire=request.user).prefetch_related('photos')
     return render(request, 'logement/mes_logements.html', {
@@ -1254,13 +1543,28 @@ def gestion_logements(request):
 
 @login_required
 def mes_reservations(request):
-    profile  = request.user.profile
-    titre    = 'Réservations — Hôtel' if profile.account_type == 'hotel' else 'Réservations — Résidence'
-    template = 'logement/reservations_hotel.html' if profile.account_type == 'hotel' else 'logement/reservations_residence.html'
+    establishment, role = require_establishment_permission(
+        request.user,
+        'view_reservations',
+    )
+    account_type = (
+        establishment.type_etablissement
+        if establishment
+        else request.user.profile.account_type
+    )
+    titre = 'Réservations — Hôtel' if account_type == 'hotel' else 'Réservations — Résidence'
+    template = (
+        'logement/reservations_hotel.html'
+        if account_type == 'hotel'
+        else 'logement/reservations_residence.html'
+    )
 
     reservations = Reservation.objects.filter(
-        logement__proprietaire=request.user,
-        logement__account_type__in=['hotel', 'residence'],
+        logement__in=accessible_professional_logements(
+            request.user,
+            establishment,
+            role,
+        ),
     ).select_related(
         'logement', 'client_user', 'client_user__profile', 'paiement',
     ).prefetch_related('unites').order_by('-created_at')
@@ -1293,7 +1597,8 @@ def mes_reservations(request):
     today = timezone.localdate()
     for reservation in reservations:
         reservation.can_be_cancelled = (
-            reservation.statut in ('pending', 'confirmed')
+            role == OWNER_ROLE
+            and reservation.statut in ('pending', 'confirmed')
             and reservation.date_arrivee >= today
         )
 
@@ -1304,17 +1609,25 @@ def mes_reservations(request):
         'search_query': search_query,
         'selected_status': selected_status,
         'status_choices': Reservation.STATUT_CHOICES,
+        'establishment_role': role,
     })
 
 
 @login_required
 @require_POST
 def changer_statut_reservation(request, reservation_id):
+    establishment, role = require_establishment_permission(
+        request.user,
+        'update_reservations',
+    )
     reservation = get_object_or_404(
         Reservation,
         pk=reservation_id,
-        logement__proprietaire=request.user,
-        logement__account_type__in=['hotel', 'residence'],
+        logement__in=accessible_professional_logements(
+            request.user,
+            establishment,
+            role,
+        ),
     )
     transitions = {
         'check_in': (
@@ -1346,11 +1659,23 @@ def changer_statut_reservation(request, reservation_id):
 
 @login_required
 def calendrier_reservations(request):
-    profile = request.user.profile
-    titre   = 'Calendrier — Hôtel' if profile.account_type == 'hotel' else 'Calendrier — Résidence'
-    logements = Logement.objects.filter(
-        proprietaire=request.user,
-        account_type__in=['hotel', 'residence'],
+    establishment, role = require_establishment_permission(
+        request.user,
+        'view_calendar',
+    )
+    if request.method == 'POST':
+        require_establishment_permission(request.user, 'manage_calendar')
+
+    account_type = (
+        establishment.type_etablissement
+        if establishment
+        else request.user.profile.account_type
+    )
+    titre = 'Calendrier — Hôtel' if account_type == 'hotel' else 'Calendrier — Résidence'
+    logements = accessible_professional_logements(
+        request.user,
+        establishment,
+        role,
     ).order_by('titre')
 
     try:
@@ -1468,13 +1793,25 @@ def calendrier_reservations(request):
         'inventory_total': logement.unites_totales if logement else 0,
         'inventory_reserved': logement.reserved_units_for_date(date.today()) if logement else 0,
         'inventory_available': logement.available_units_for_date(date.today()) if logement else 0,
+        'can_manage_calendar': 'manage_calendar' in ROLE_PERMISSIONS.get(role, set()),
     })
 
 
 @login_required
 def mes_paiements(request):
+    establishment, role = require_establishment_permission(
+        request.user,
+        'view_payments',
+    )
+    paiements_queryset = Paiement.objects.filter(
+        reservation__logement__in=accessible_professional_logements(
+            request.user,
+            establishment,
+            role,
+        ),
+    )
     paiements = (
-        Paiement.objects.filter(reservation__logement__proprietaire=request.user)
+        paiements_queryset
         .select_related('reservation', 'reservation__logement', 'reservation__client_user')
         .order_by('-created_at')
     )
@@ -1487,6 +1824,8 @@ def mes_paiements(request):
         'total_recu': total_recu,
         'total_en_attente': total_en_attente,
         'nb_paiements': paiements.count(),
+        'can_confirm_cash': 'confirm_cash_payment' in ROLE_PERMISSIONS.get(role, set()),
+        'can_refund_payments': 'refund_payment' in ROLE_PERMISSIONS.get(role, set()),
     })
 
 
@@ -1494,7 +1833,11 @@ def mes_paiements(request):
 @require_POST
 def confirmer_paiement_especes(request, paiement_id):
     with transaction.atomic():
-        reservation, paiement = _lock_owner_payment(request.user, paiement_id)
+        reservation, paiement = _lock_owner_payment(
+            request.user,
+            paiement_id,
+            'confirm_cash_payment',
+        )
         if (
             paiement.methode != 'cash'
             or paiement.statut != 'pending'
@@ -1511,11 +1854,15 @@ def confirmer_paiement_especes(request, paiement_id):
     return redirect('logement:mes_paiements')
 
 
-def _lock_owner_payment(user, paiement_id):
+def _lock_owner_payment(user, paiement_id, permission):
+    establishment, role = require_establishment_permission(user, permission)
     paiement_reference = get_object_or_404(
         Paiement.objects.filter(
-            reservation__logement__proprietaire=user,
-            reservation__logement__account_type__in=['hotel', 'residence'],
+            reservation__logement__in=accessible_professional_logements(
+                user,
+                establishment,
+                role,
+            ),
         ),
         pk=paiement_id,
     )
@@ -1523,10 +1870,11 @@ def _lock_owner_payment(user, paiement_id):
         Reservation.objects.select_for_update(),
         pk=paiement_reference.reservation_id,
     )
-    if (
-        reservation.logement.proprietaire_id != user.id
-        or reservation.logement.account_type not in ('hotel', 'residence')
-    ):
+    if reservation.logement_id not in accessible_professional_logements(
+        user,
+        establishment,
+        role,
+    ).values_list('id', flat=True):
         raise Http404
     paiement = get_object_or_404(
         Paiement.objects.select_for_update(),
@@ -1540,7 +1888,11 @@ def _lock_owner_payment(user, paiement_id):
 @require_POST
 def marquer_paiement_rembourse(request, paiement_id):
     with transaction.atomic():
-        reservation, paiement = _lock_owner_payment(request.user, paiement_id)
+        reservation, paiement = _lock_owner_payment(
+            request.user,
+            paiement_id,
+            'refund_payment',
+        )
         if paiement.statut != 'completed' or reservation.statut != 'cancelled':
             messages.error(
                 request,
@@ -1560,11 +1912,22 @@ def marquer_paiement_rembourse(request, paiement_id):
 
 @login_required
 def mes_clients(request):
-    profile = request.user.profile
-    titre   = 'Clients — Hôtel' if profile.account_type == 'hotel' else 'Locataires — Résidence'
+    establishment, role = require_establishment_permission(
+        request.user,
+        'view_clients',
+    )
+    account_type = (
+        establishment.type_etablissement
+        if establishment
+        else request.user.profile.account_type
+    )
+    titre = 'Clients — Hôtel' if account_type == 'hotel' else 'Locataires — Résidence'
     reservations = Reservation.objects.filter(
-        logement__proprietaire=request.user,
-        logement__account_type__in=['hotel', 'residence'],
+        logement__in=accessible_professional_logements(
+            request.user,
+            establishment,
+            role,
+        ),
     ).select_related('logement', 'client_user').order_by('-created_at')
     payments_by_reservation = dict(
         Paiement.objects.filter(
@@ -1608,8 +1971,16 @@ def mes_clients(request):
 
 @login_required
 def avis_clients(request):
+    establishment, role = require_establishment_permission(
+        request.user,
+        'view_reviews',
+    )
     avis = AvisLogement.objects.filter(
-        logement__proprietaire=request.user,
+        logement__in=accessible_professional_logements(
+            request.user,
+            establishment,
+            role,
+        ),
         est_visible=True,
         parent__isnull=True,
     ).select_related('logement', 'reservation', 'auteur').order_by('-created_at')
@@ -1629,7 +2000,15 @@ def avis_clients(request):
 
 @login_required
 def statistiques_professionnel(request):
-    logements = Logement.objects.filter(proprietaire=request.user, account_type__in=['hotel', 'residence'])
+    establishment, role = require_establishment_permission(
+        request.user,
+        'view_statistics',
+    )
+    logements = accessible_professional_logements(
+        request.user,
+        establishment,
+        role,
+    )
     reservations = Reservation.objects.filter(
         logement__in=logements,
     ).select_related('logement').prefetch_related('unites')

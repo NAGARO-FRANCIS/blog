@@ -1,0 +1,455 @@
+{% extends 'base.html' %}
+{% load i18n %}
+
+{% block title %}{% translate "Équipe de l’établissement" %}{% endblock %}
+
+{% block content %}
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+{% translate "Retirer ce membre de l’équipe ? Il perdra immédiatement ses accès à l’établissement." as confirm_remove %}
+
+<main class="team-page">
+
+    <!-- En-tête -->
+    <header class="team-header">
+        <div class="team-header__stripe" aria-hidden="true"></div>
+        <div class="team-header__body">
+            <span class="team-header__icon" aria-hidden="true">👥</span>
+            <div>
+                <h1>{% translate "Équipe de l’établissement" %}</h1>
+                <p class="team-header__meta">{{ etablissement.nom }} — {{ etablissement.get_type_etablissement_display }}</p>
+                <p class="team-header__lead">{% translate "Le propriétaire conserve les accès complets. Invitez chaque employé par e-mail : il créera son compte depuis le lien reçu." %}</p>
+            </div>
+        </div>
+    </header>
+
+    <!-- Inviter un membre -->
+    <section class="team-card" aria-labelledby="team-add-title">
+        <h2 class="team-card__title" id="team-add-title">{% translate "Inviter un membre" %}</h2>
+
+        <ul class="team-roles">
+            <li class="team-role">
+                <span class="team-role__icon" aria-hidden="true">🗂️</span>
+                <div>
+                    <strong>{% translate "Gérant" %}</strong>
+                    <p>{% translate "réservations, calendrier, encaissements, clients, statistiques et avis. Il ne gère pas l’équipe ni les remboursements." %}</p>
+                </div>
+            </li>
+            <li class="team-role">
+                <span class="team-role__icon" aria-hidden="true">🛎️</span>
+                <div>
+                    <strong>{% translate "Réceptionniste" %}</strong>
+                    <p>{% translate "consultation des réservations et du calendrier, arrivées, départs et informations clients." %}</p>
+                </div>
+            </li>
+            <li class="team-role">
+                <span class="team-role__icon" aria-hidden="true">💵</span>
+                <div>
+                    <strong>{% translate "Caissier" %}</strong>
+                    <p>{% translate "consultation des paiements et confirmation des paiements en espèces. Les remboursements restent réservés au propriétaire." %}</p>
+                </div>
+            </li>
+        </ul>
+
+        <form method="post" class="team-form">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="inviter">
+            {% if form.non_field_errors %}<div class="team-alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+
+            <div class="team-form__grid">
+                <div class="team-field">
+                    <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
+                    {{ form.email }}
+                    {% for error in form.email.errors %}<p class="team-error" role="alert">{{ error }}</p>{% endfor %}
+                </div>
+                <div class="team-field">
+                    <label for="{{ form.role.id_for_label }}">{{ form.role.label }}</label>
+                    {{ form.role }}
+                    {% for error in form.role.errors %}<p class="team-error" role="alert">{{ error }}</p>{% endfor %}
+                </div>
+                <button class="team-btn team-btn--primary" type="submit">{% translate "Envoyer l’invitation" %}</button>
+            </div>
+        </form>
+    </section>
+
+    <!-- Invitations en attente -->
+    <section class="team-card team-card--table" aria-labelledby="team-invitations-title">
+        <h2 class="team-card__title team-card__title--padded" id="team-invitations-title">{% translate "Invitations en attente" %}</h2>
+
+        <div class="team-table-wrap">
+            <table class="team-table">
+                <thead>
+                    <tr>
+                        <th scope="col">{% translate "Adresse e-mail" %}</th>
+                        <th scope="col">{% translate "Fonction" %}</th>
+                        <th scope="col">{% translate "Expire le" %}</th>
+                        <th scope="col">{% translate "Actions" %}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for invitation in invitations %}
+                        <tr>
+                            <td data-label="{% translate 'Adresse e-mail' %}">{{ invitation.email }}</td>
+                            <td data-label="{% translate 'Fonction' %}">{{ invitation.get_role_display }}</td>
+                            <td data-label="{% translate 'Expire le' %}">{{ invitation.expires_at|date:"d/m/Y H:i" }}</td>
+                            <td data-label="{% translate 'Actions' %}">
+                                <form method="post" class="team-inline-form">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="invitation_id" value="{{ invitation.pk }}">
+                                    <button class="team-btn team-btn--primary team-btn--sm" type="submit" name="action" value="renvoyer_invitation">{% translate "Renvoyer / renouveler" %}</button>
+                                    <button class="team-btn team-btn--danger team-btn--sm" type="submit" name="action" value="annuler_invitation">{% translate "Annuler" %}</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="team-empty">{% translate "Aucune invitation en attente." %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Membres actuels -->
+    <section class="team-card team-card--table" aria-labelledby="team-members-title">
+        <h2 class="team-card__title team-card__title--padded" id="team-members-title">{% translate "Membres actuels" %}</h2>
+
+        <div class="team-table-wrap">
+            <table class="team-table">
+                <thead>
+                    <tr>
+                        <th scope="col">{% translate "Employé" %}</th>
+                        <th scope="col">{% translate "Adresse e-mail" %}</th>
+                        <th scope="col">{% translate "Fonction" %}</th>
+                        <th scope="col">{% translate "Action" %}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for employe in employes %}
+                        <tr>
+                            <td data-label="{% translate 'Employé' %}"><span class="team-member">{{ employe.user.get_full_name|default:employe.user.username }}</span></td>
+                            <td data-label="{% translate 'Adresse e-mail' %}">{{ employe.user.email }}</td>
+                            <td data-label="{% translate 'Fonction' %}">
+                                <form method="post" class="team-inline-form">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="changer_role">
+                                    <input type="hidden" name="employe_id" value="{{ employe.pk }}">
+                                    <select id="role-{{ employe.pk }}" name="role" aria-label="{% translate 'Fonction' %}">
+                                        {% for role_value, role_label in role_choices %}
+                                            <option value="{{ role_value }}"{% if employe.role == role_value %} selected{% endif %}>{{ role_label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                    <button class="team-btn team-btn--primary team-btn--sm" type="submit">{% translate "Modifier" %}</button>
+                                </form>
+                            </td>
+                            <td data-label="{% translate 'Action' %}">
+                                <form method="post" data-confirm="{{ confirm_remove }}">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="retirer">
+                                    <input type="hidden" name="employe_id" value="{{ employe.pk }}">
+                                    <button class="team-btn team-btn--danger team-btn--sm" type="submit">{% translate "Retirer" %}</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="team-empty">{% translate "Aucun employé n’est encore affecté à cet établissement." %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<style>
+    /* ══════════════════════════════════════════════
+       Équipe de l'établissement — Ivoire Connect
+       Palette Côte d'Ivoire : orange · blanc · vert
+       Plan : 1 Base · 2 En-tête · 3 Rôles et formulaire · 4 Tableau · 5 Boutons · 6 Responsive
+    ══════════════════════════════════════════════ */
+
+    /* ── 1. Base ── */
+    .team-page {
+        --ci-orange: #F77F00;
+        --ci-orange-hover: #FF9122;
+        --ci-orange-soft: #FFF1E0;
+        --ci-green: #009E60;
+        --ci-green-deep: #0B5D3B;
+        --ci-green-soft: #E6F4EC;
+        --ci-ink: #10231A;
+        --ci-muted: #5B6B62;
+        --ci-line: #DCE5DF;
+        --ci-bg: #F3F7F4;
+        --ci-white: #FFFFFF;
+        --ci-danger: #B3261E;
+        --ci-danger-soft: #FDF1F1;
+
+        max-width: 1000px;
+        margin: 0 auto;
+        padding: 2rem 1.25rem 3.5rem;
+        background: var(--ci-bg);
+        color: var(--ci-ink);
+        font: 400 15px/1.5 'Figtree', system-ui, sans-serif;
+    }
+
+    .team-page *,
+    .team-page *::before,
+    .team-page *::after { box-sizing: border-box; }
+
+    .team-page :where(h1, h2, p, ul) { margin: 0; padding: 0; }
+    .team-page :focus-visible { outline: 3px solid var(--ci-orange); outline-offset: 2px; }
+
+    /* ── 2. En-tête ── */
+    .team-header {
+        margin-bottom: 1.25rem;
+        overflow: hidden;
+        border-radius: 18px;
+        background: var(--ci-green-deep);
+        color: var(--ci-white);
+    }
+
+    .team-header__stripe {
+        height: 8px;
+        background: linear-gradient(90deg,
+            var(--ci-orange) 0 33.33%,
+            #E9EFEB 33.33% 66.66%,
+            var(--ci-green) 66.66% 100%);
+    }
+
+    .team-header__body { display: flex; align-items: flex-start; gap: 16px; padding: 1.4rem 1.6rem 1.6rem; }
+
+    .team-header__icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        background: var(--ci-orange);
+        font-size: 1.5rem;
+    }
+
+    .team-header h1 {
+        font: 700 clamp(1.5rem, 3.5vw, 2rem)/1.2 'Bricolage Grotesque', 'Figtree', sans-serif;
+        letter-spacing: -.01em;
+        color: var(--ci-white);
+    }
+
+    .team-header__meta { margin-top: 4px; font-weight: 600; }
+    .team-header__lead { margin-top: 4px; color: rgba(255,255,255,.85); }
+
+    /* ── 3. Cartes, rôles et formulaire ── */
+    .team-card {
+        margin-bottom: 1.25rem;
+        padding: 1.4rem 1.5rem;
+        border: 1px solid var(--ci-line);
+        border-radius: 16px;
+        background: var(--ci-white);
+    }
+
+    .team-card__title {
+        margin-bottom: 1rem;
+        padding-left: 12px;
+        border-left: 4px solid var(--ci-orange);
+        font: 700 1.2rem/1.3 'Bricolage Grotesque', 'Figtree', sans-serif;
+        color: var(--ci-green-deep);
+    }
+
+    .team-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 1.4rem; list-style: none; }
+
+    .team-role {
+        display: flex;
+        gap: 12px;
+        padding: 0.9rem 1rem;
+        border: 1px solid #BFE0CE;
+        border-radius: 14px;
+        background: var(--ci-green-soft);
+    }
+
+    .team-role__icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        background: var(--ci-white);
+        font-size: 1.1rem;
+    }
+
+    .team-role strong { display: block; color: var(--ci-green-deep); }
+    .team-role p { margin-top: 2px; color: #2F4137; font-size: 14px; line-height: 1.45; }
+
+    .team-form__grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+        gap: 1rem;
+        align-items: end;
+    }
+
+    .team-field label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; }
+
+    .team-field input,
+    .team-field select,
+    .team-table select {
+        width: 100%;
+        min-height: 46px;
+        padding: 0.6rem 0.85rem;
+        border: 1.5px solid #CBD6CE;
+        border-radius: 10px;
+        background-color: var(--ci-white);
+        color: var(--ci-ink);
+        font: inherit;
+        transition: border-color .15s ease, box-shadow .15s ease;
+    }
+
+    .team-field select,
+    .team-table select {
+        appearance: none;
+        padding-right: 2.2rem;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24'%3E%3Cpath fill='%230B5D3B' d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 0.8rem center;
+        cursor: pointer;
+    }
+
+    .team-field input:hover,
+    .team-field select:hover,
+    .team-table select:hover { border-color: #9FB3A7; }
+
+    .team-field input:focus,
+    .team-field select:focus,
+    .team-table select:focus {
+        outline: none;
+        border-color: var(--ci-green);
+        box-shadow: 0 0 0 3px rgba(0, 158, 96, 0.2);
+    }
+
+    .team-error { margin-top: 6px; color: var(--ci-danger); font-size: 14px; }
+
+    .team-alert {
+        margin-bottom: 1rem;
+        padding: 0.75rem 1rem;
+        border: 1px solid #F0CACA;
+        border-radius: 12px;
+        background: var(--ci-danger-soft);
+        color: #8F1D17;
+    }
+
+    .team-alert ul { list-style: none; }
+
+    /* ── 4. Tableau des membres ── */
+    .team-card--table { padding: 0; overflow: hidden; }
+    .team-card__title--padded { margin: 1.4rem 1.5rem 1rem; }
+
+    .team-table-wrap { overflow-x: auto; }
+    .team-table { width: 100%; min-width: 720px; border-collapse: collapse; }
+
+    .team-table th,
+    .team-table td { padding: 0.9rem 1.25rem; border-top: 1px solid #EEF3EF; text-align: left; vertical-align: middle; }
+
+    .team-table th {
+        background: #F0F7F3;
+        color: var(--ci-green-deep);
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: .03em;
+        white-space: nowrap;
+    }
+
+    .team-table tbody tr:hover { background: #FAFCFB; }
+    .team-member { font-weight: 600; }
+    .team-empty { padding: 2rem 1rem !important; color: var(--ci-muted); text-align: center !important; }
+
+    .team-inline-form { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+    .team-inline-form select { width: auto; min-width: 160px; min-height: 40px; }
+    .team-table form { margin: 0; }
+
+    /* ── 5. Boutons ── */
+    .team-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 46px;
+        padding: 0.55rem 1.3rem;
+        border: 1.5px solid transparent;
+        border-radius: 12px;
+        font: 600 15px 'Figtree', sans-serif;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background-color .15s ease, border-color .15s ease;
+    }
+
+    .team-btn--sm { min-height: 40px; padding: 0.4rem 1rem; font-size: 14px; }
+
+    .team-btn--primary { background: var(--ci-orange); color: var(--ci-ink); }
+    .team-btn--primary:hover { background: var(--ci-orange-hover); }
+
+    .team-btn--danger { background: transparent; color: var(--ci-danger); border-color: #F0CACA; }
+    .team-btn--danger:hover { background: var(--ci-danger-soft); border-color: var(--ci-danger); }
+
+    /* ── 6. Responsive ── */
+    @media (max-width: 760px) {
+        .team-page { padding: 1rem 0.75rem 2.5rem; }
+        .team-header__body { padding: 1.1rem 1.1rem 1.25rem; gap: 12px; }
+        .team-card { padding: 1.1rem; }
+        .team-card__title--padded { margin: 1.1rem 1.1rem 0.75rem; }
+        .team-form__grid { grid-template-columns: 1fr; }
+        .team-form__grid .team-btn { width: 100%; }
+
+        /* Chaque membre devient une carte (les libellés viennent de data-label) */
+        .team-card--table { border: 0; background: transparent; overflow: visible; }
+        .team-card__title--padded { margin: 0 0 0.75rem; }
+        .team-table { min-width: 0; }
+        .team-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+        .team-table, .team-table tbody, .team-table tr, .team-table td { display: block; width: 100%; }
+
+        .team-table tr {
+            margin-bottom: 12px;
+            padding: 0.5rem 1rem;
+            border: 1px solid var(--ci-line);
+            border-radius: 16px;
+            background: var(--ci-white);
+        }
+
+        .team-table td {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 16px;
+            padding: 0.6rem 0;
+            border-top: 0;
+            text-align: right;
+            overflow-wrap: anywhere;
+        }
+
+        .team-table td::before {
+            content: attr(data-label);
+            flex-shrink: 0;
+            color: var(--ci-muted);
+            font-size: 13px;
+            font-weight: 600;
+            text-align: left;
+        }
+
+        .team-table td.team-empty { display: block; text-align: center; }
+        .team-table td.team-empty::before { content: none; }
+        .team-inline-form { justify-content: flex-end; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .team-page * { transition: none !important; }
+    }
+</style>
+
+<script>
+    // Confirmation avant une action sensible : <form data-confirm="message">
+    document.addEventListener('submit', function (event) {
+        const message = event.target.dataset && event.target.dataset.confirm;
+        if (message && !window.confirm(message)) event.preventDefault();
+    });
+</script>
+{% endblock %}

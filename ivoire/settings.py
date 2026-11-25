@@ -48,6 +48,7 @@ else:
     '127.0.0.1',
     '192.168.1.6',
     '192.168.4.2',
+    '192.168.1.86',
     'testserver',
 ]
 
@@ -107,6 +108,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'ivoire.context_processors.unread_messages_count',
+                'ivoire.context_processors.establishment_access',
                 'django.template.context_processors.i18n',
             ],
         },

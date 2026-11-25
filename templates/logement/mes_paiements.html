@@ -342,12 +342,12 @@
                     <td data-label="{% translate 'Statut' %}"><span class="badge status-{{ paiement.statut }}">{{ paiement.get_statut_display }}</span></td>
                     <td data-label="{% translate 'Date' %}">{{ paiement.created_at|date:'d/m/Y' }}</td>
                     <td data-label="{% translate 'Action' %}">
-                        {% if paiement.reservation.statut == 'cancelled' and paiement.statut == 'completed' %}
+                        {% if can_refund_payments and paiement.reservation.statut == 'cancelled' and paiement.statut == 'completed' %}
                             <form method="post" action="{% url 'logement:marquer_paiement_rembourse' paiement.id %}" data-confirm="{{ confirm_external_refund }}">
                                 {% csrf_token %}
                                 <button class="payment-confirm-button" type="submit">{% translate "Marquer comme remboursé" %}</button>
                             </form>
-                        {% elif paiement.methode == 'cash' and paiement.statut == 'pending' and paiement.reservation.statut != 'cancelled' %}
+                        {% elif can_confirm_cash and paiement.methode == 'cash' and paiement.statut == 'pending' and paiement.reservation.statut != 'cancelled' %}
                             <form method="post" action="{% url 'logement:confirmer_paiement_especes' paiement.id %}" data-confirm="{{ confirm_cash_payment }}">
                                 {% csrf_token %}
                                 <button class="payment-confirm-button" type="submit">{% translate "Confirmer le paiement reçu" %}</button>
@@ -367,7 +367,11 @@
     </div>
 
     <div class="actions-row">
-        <a href="{% url 'logement:gestion_logements' %}" class="back-link">← {% translate "Retour à la Gestion" %}</a>
+        {% if establishment_is_owner %}
+            <a href="{% url 'logement:gestion_logements' %}" class="back-link">← {% translate "Retour à la Gestion" %}</a>
+        {% else %}
+            <a href="{% url 'home' %}" class="back-link">← {% translate "Retour à l’accueil" %}</a>
+        {% endif %}
     </div>
 </div>
 

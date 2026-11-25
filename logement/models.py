@@ -1,6 +1,8 @@
 from decimal import Decimal, ROUND_HALF_UP
+import uuid
 
 from django.db import models
+from django.db.models import Q
 from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.utils.translation import gettext_lazy as _
@@ -37,6 +39,83 @@ class Etablissement(models.Model):
 
     def __str__(self):
         return self.nom
+
+
+class EmployeEtablissement(models.Model):
+    """Employe autorise a intervenir dans un hotel ou une residence."""
+
+    ROLE_CHOICES = [
+        ('gerant', _('Gérant')),
+        ('receptionniste', _('Réceptionniste')),
+        ('caissier', _('Caissier')),
+    ]
+
+    etablissement = models.ForeignKey(
+        Etablissement,
+        on_delete=models.CASCADE,
+        related_name='employes',
+    )
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name='affectation_etablissement',
+    )
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['user__last_name', 'user__first_name', 'user__username']
+        verbose_name = 'Employé d’établissement'
+        verbose_name_plural = 'Employés d’établissement'
+
+    def __str__(self):
+        return f'{self.user} - {self.get_role_display()} ({self.etablissement})'
+
+
+class InvitationEmployeEtablissement(models.Model):
+    etablissement = models.ForeignKey(
+        Etablissement,
+        on_delete=models.CASCADE,
+        related_name='invitations_employes',
+    )
+    email = models.EmailField()
+    role = models.CharField(max_length=20, choices=EmployeEtablissement.ROLE_CHOICES)
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    invited_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='invitations_employes_envoyees',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['email'],
+                condition=Q(accepted_at__isnull=True, revoked_at__isnull=True),
+                name='unique_pending_staff_email',
+            ),
+        ]
+        verbose_name = 'Invitation d’employé'
+        verbose_name_plural = 'Invitations d’employés'
+
+    @property
+    def is_pending(self):
+        from django.utils import timezone
+
+        return (
+            self.accepted_at is None
+            and self.revoked_at is None
+            and self.expires_at > timezone.now()
+        )
+
+    def __str__(self):
+        return f'{self.email} - {self.get_role_display()} ({self.etablissement})'
 
 
 class Logement(models.Model):

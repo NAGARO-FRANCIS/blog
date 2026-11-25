@@ -2,7 +2,8 @@ from datetime import date, timedelta
 from urllib.parse import urlencode
 
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.core import mail
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -13,7 +14,15 @@ from .forms import (
     ReservationForm,
 )
 from accounts.models import DocumentVerification, Notification, ProfessionalProfile
-from .models import AvisLogement, Etablissement, Paiement, Reservation, Logement
+from .models import (
+    AvisLogement,
+    EmployeEtablissement,
+    Etablissement,
+    InvitationEmployeEtablissement,
+    Paiement,
+    Reservation,
+    Logement,
+)
 from .views import _apply_logement_filters
 
 
@@ -1215,6 +1224,345 @@ class ReservationCalendarTests(TestCase):
         self.assertEqual(days[10]['available_units'], 2)
         self.assertEqual(days[10]['label'], 'En séjour')
         self.assertContains(response, 'Client En Séjour')
+
+
+@override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+class EtablissementStaffAccessTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username='staff_owner',
+            email='owner@example.com',
+            password='StrongPassword123!',
+        )
+        self.etablissement = Etablissement.objects.create(
+            proprietaire=self.owner,
+            nom='Hôtel équipe',
+            type_etablissement='hotel',
+            ville='Abidjan',
+        )
+        self.logement = Logement.objects.create(
+            titre='Chambre équipe',
+            description='Chambre de test',
+            ville='Abidjan',
+            account_type='hotel',
+            prix_par_nuit=10000,
+            proprietaire=self.owner,
+            etablissement=self.etablissement,
+        )
+        self.reservation = Reservation.objects.create(
+            logement=self.logement,
+            client_nom='Client équipe',
+            client_email='client-equipe@example.com',
+            client_telephone='+2250700000000',
+            date_arrivee=timezone.localdate(),
+            date_depart=timezone.localdate() + timedelta(days=1),
+            nombre_personnes=1,
+            nombre_chambres=1,
+            prix_par_nuit=10000,
+            nombre_nuits=1,
+            prix_total=10000,
+            montant_final=10000,
+            statut='confirmed',
+        )
+        self.paiement = Paiement.objects.create(
+            reservation=self.reservation,
+            montant=10000,
+            methode='cash',
+            statut='pending',
+        )
+
+    def create_employee(self, username, role):
+        user = User.objects.create_user(
+            username=username,
+            email=f'{username}@example.com',
+            password='StrongPassword123!',
+        )
+        EmployeEtablissement.objects.create(
+            etablissement=self.etablissement,
+            user=user,
+            role=role,
+        )
+        return user
+
+    def create_invitation(self, email='reception@example.com', role='receptionniste'):
+        return InvitationEmployeEtablissement.objects.create(
+            etablissement=self.etablissement,
+            email=email,
+            role=role,
+            invited_by=self.owner,
+            expires_at=timezone.now() + timedelta(days=7),
+        )
+
+    def test_owner_can_invite_an_employee_and_send_the_account_link(self):
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            reverse('logement:equipe_etablissement'),
+            {
+                'action': 'inviter',
+                'email': 'reception@example.com',
+                'role': 'receptionniste',
+            },
+        )
+
+        self.assertRedirects(response, reverse('logement:equipe_etablissement'))
+        invitation = InvitationEmployeEtablissement.objects.get(email='reception@example.com')
+        self.assertEqual(invitation.etablissement, self.etablissement)
+        self.assertEqual(invitation.role, 'receptionniste')
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(str(invitation.token), mail.outbox[0].body)
+
+    def test_new_employee_creates_an_account_and_accepts_invitation(self):
+        invitation = self.create_invitation()
+        url = reverse('logement:accepter_invitation_employe', args=[invitation.token])
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+        response = self.client.post(url, {
+            'first_name': 'Nadia',
+            'last_name': 'Kouassi',
+            'username': 'nadia_reception',
+            'ville': 'Abidjan',
+            'telephone': '+2250700000000',
+            'password1': 'StrongPassword123!X',
+            'password2': 'StrongPassword123!X',
+        })
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse('accounts:dashboard'))
+        employee = User.objects.get(username='nadia_reception')
+        self.assertEqual(employee.email, invitation.email)
+        self.assertEqual(employee.profile.account_type, 'individu')
+        self.assertEqual(employee.profile.role, 'locataire')
+        assignment = EmployeEtablissement.objects.get(user=employee)
+        self.assertEqual(assignment.role, 'receptionniste')
+        invitation.refresh_from_db()
+        self.assertIsNotNone(invitation.accepted_at)
+
+    def test_existing_employee_must_be_logged_in_to_accept(self):
+        employee = User.objects.create_user(
+            username='existing_reception',
+            email='reception@example.com',
+            password='StrongPassword123!',
+        )
+        invitation = self.create_invitation()
+        url = reverse('logement:accepter_invitation_employe', args=[invitation.token])
+
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse('accounts:login'), response.url)
+
+        self.client.force_login(employee)
+        response = self.client.post(url, {'action': 'accepter'})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse('accounts:dashboard'))
+        self.assertEqual(
+            EmployeEtablissement.objects.get(user=employee).role,
+            'receptionniste',
+        )
+        invitation.refresh_from_db()
+        self.assertIsNotNone(invitation.accepted_at)
+
+    def test_wrong_logged_in_user_cannot_claim_an_invitation(self):
+        invitation = self.create_invitation()
+        other_user = User.objects.create_user(
+            username='another_user',
+            email='another@example.com',
+            password='StrongPassword123!',
+        )
+        self.client.force_login(other_user)
+
+        response = self.client.get(
+            reverse('logement:accepter_invitation_employe', args=[invitation.token]),
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(EmployeEtablissement.objects.filter(user=other_user).exists())
+
+    def test_expired_or_revoked_invitation_cannot_be_accepted(self):
+        expired = self.create_invitation()
+        expired.expires_at = timezone.now() - timedelta(minutes=1)
+        expired.save(update_fields=['expires_at'])
+        revoked = InvitationEmployeEtablissement.objects.create(
+            etablissement=self.etablissement,
+            email='revoked@example.com',
+            role='caissier',
+            invited_by=self.owner,
+            expires_at=timezone.now() + timedelta(days=7),
+            revoked_at=timezone.now(),
+        )
+
+        for invitation in (expired, revoked):
+            response = self.client.get(
+                reverse('logement:accepter_invitation_employe', args=[invitation.token]),
+            )
+            self.assertEqual(response.status_code, 410)
+
+    def test_owner_can_resend_and_revoke_an_invitation(self):
+        invitation = self.create_invitation()
+        original_token = invitation.token
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            reverse('logement:equipe_etablissement'),
+            {
+                'action': 'renvoyer_invitation',
+                'invitation_id': invitation.pk,
+            },
+        )
+        self.assertRedirects(response, reverse('logement:equipe_etablissement'))
+        invitation.refresh_from_db()
+        self.assertNotEqual(invitation.token, original_token)
+        self.assertEqual(len(mail.outbox), 1)
+
+        response = self.client.post(
+            reverse('logement:equipe_etablissement'),
+            {
+                'action': 'annuler_invitation',
+                'invitation_id': invitation.pk,
+            },
+        )
+
+        self.assertRedirects(response, reverse('logement:equipe_etablissement'))
+        invitation.refresh_from_db()
+        self.assertIsNotNone(invitation.revoked_at)
+
+    def test_existing_hotel_account_can_open_team_before_publishing_a_listing(self):
+        owner = User.objects.create_user(username='hotel_before_listing')
+        owner.profile.account_type = 'hotel'
+        owner.profile.ville = 'Abidjan'
+        owner.profile.save(update_fields=['account_type', 'ville'])
+        self.client.force_login(owner)
+
+        response = self.client.get(reverse('logement:equipe_etablissement'))
+
+        self.assertEqual(response.status_code, 200)
+        etablissement = Etablissement.objects.get(proprietaire=owner)
+        self.assertEqual(etablissement.type_etablissement, 'hotel')
+        self.assertEqual(etablissement.ville, 'Abidjan')
+
+    def test_receptionist_can_manage_arrivals_but_not_payments_or_calendar_blocks(self):
+        receptionist = self.create_employee('staff_reception', 'receptionniste')
+        self.client.force_login(receptionist)
+
+        reservations = self.client.get(reverse('logement:mes_reservations'))
+        self.assertEqual(reservations.status_code, 200)
+        self.assertContains(reservations, 'Client équipe')
+        self.assertNotContains(reservations, 'Annuler la réservation')
+
+        payment_page = self.client.get(reverse('logement:mes_paiements'))
+        self.assertEqual(payment_page.status_code, 403)
+
+        calendar = self.client.get(reverse('logement:calendrier_reservations'))
+        self.assertEqual(calendar.status_code, 200)
+        self.assertFalse(calendar.context['can_manage_calendar'])
+        blocked_dates = self.client.post(
+            reverse('logement:calendrier_reservations'),
+            {
+                'logement': self.logement.pk,
+                'date_debut': timezone.localdate().isoformat(),
+                'date_fin': (timezone.localdate() + timedelta(days=1)).isoformat(),
+                'motif': 'Maintenance',
+            },
+        )
+        self.assertEqual(blocked_dates.status_code, 403)
+
+        self.client.post(
+            reverse('logement:changer_statut_reservation', args=[self.reservation.pk]),
+            {'action': 'check_in'},
+        )
+        self.reservation.refresh_from_db()
+        self.assertEqual(self.reservation.statut, 'checked_in')
+
+    def test_cashier_can_confirm_cash_but_cannot_manage_reservations_or_refunds(self):
+        cashier = self.create_employee('staff_cashier', 'caissier')
+        self.client.force_login(cashier)
+
+        payments = self.client.get(reverse('logement:mes_paiements'))
+        self.assertEqual(payments.status_code, 200)
+        self.assertContains(payments, 'Confirmer le paiement reçu')
+        self.assertEqual(
+            self.client.get(reverse('logement:mes_reservations')).status_code,
+            403,
+        )
+        self.assertRedirects(
+            self.client.get(reverse('accounts:dashboard')),
+            reverse('logement:mes_paiements'),
+        )
+
+        response = self.client.post(
+            reverse('logement:confirmer_paiement_especes', args=[self.paiement.pk]),
+        )
+        self.assertRedirects(response, reverse('logement:mes_paiements'))
+        self.paiement.refresh_from_db()
+        self.reservation.refresh_from_db()
+        self.assertEqual(self.paiement.statut, 'completed')
+        self.assertTrue(self.reservation.paye)
+
+        self.reservation.statut = 'cancelled'
+        self.reservation.save(update_fields=['statut', 'updated_at'])
+        response = self.client.post(
+            reverse('logement:marquer_paiement_rembourse', args=[self.paiement.pk]),
+        )
+        self.assertEqual(response.status_code, 403)
+        self.paiement.refresh_from_db()
+        self.assertEqual(self.paiement.statut, 'completed')
+
+    def test_manager_can_view_statistics_and_is_not_allowed_to_manage_the_team(self):
+        manager = self.create_employee('staff_manager', 'gerant')
+        self.client.force_login(manager)
+
+        self.assertEqual(
+            self.client.get(reverse('logement:statistiques')).status_code,
+            200,
+        )
+        self.assertRedirects(
+            self.client.get(reverse('accounts:dashboard')),
+            reverse('logement:mes_reservations'),
+        )
+        self.assertEqual(
+            self.client.get(reverse('logement:equipe_etablissement')).status_code,
+            403,
+        )
+
+    def test_employee_cannot_see_another_establishments_bookings(self):
+        receptionist = self.create_employee('staff_isolated', 'receptionniste')
+        other_owner = User.objects.create_user(username='other_staff_owner')
+        other_establishment = Etablissement.objects.create(
+            proprietaire=other_owner,
+            nom='Autre hôtel',
+            type_etablissement='hotel',
+            ville='Abidjan',
+        )
+        other_logement = Logement.objects.create(
+            titre='Chambre autre hôtel',
+            description='Chambre de test',
+            ville='Abidjan',
+            account_type='hotel',
+            proprietaire=other_owner,
+            etablissement=other_establishment,
+        )
+        Reservation.objects.create(
+            logement=other_logement,
+            client_nom='Client confidentiel',
+            client_email='secret@example.com',
+            client_telephone='+2250700000001',
+            date_arrivee=timezone.localdate(),
+            date_depart=timezone.localdate() + timedelta(days=1),
+            nombre_personnes=1,
+            nombre_chambres=1,
+            prix_par_nuit=10000,
+            nombre_nuits=1,
+            prix_total=10000,
+            montant_final=10000,
+            statut='confirmed',
+        )
+        self.client.force_login(receptionist)
+
+        response = self.client.get(reverse('logement:mes_reservations'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Client équipe')
+        self.assertNotContains(response, 'Client confidentiel')
 
 
 class AvisLogementTests(TestCase):

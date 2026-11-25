@@ -1,0 +1,28 @@
+{% load i18n %}
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% translate "Invitation à rejoindre un établissement" %}</title>
+</head>
+<body style="margin:0; padding:24px; background:#f3f7f4; color:#24352d; font-family:Arial,sans-serif;">
+    <main style="max-width:560px; margin:0 auto; padding:28px; background:#fff; border:1px solid #dce8e1; border-radius:14px;">
+        <p style="margin-top:0; color:#0b5d3b; font-weight:700;">Ivoire Connect</p>
+        <h1 style="font-size:24px;">{% translate "Vous êtes invité(e) à rejoindre une équipe" %}</h1>
+        <p>
+            {% blocktranslate with name=invitation.etablissement.nom role=invitation.get_role_display %}
+                Vous êtes invité(e) à rejoindre {{ name }} en tant que {{ role }}.
+            {% endblocktranslate %}
+        </p>
+        <p>{% translate "Pour créer votre compte ou accepter l’invitation avec un compte existant, utilisez l’adresse :" %} <strong>{{ invitation.email }}</strong></p>
+        <p style="margin:28px 0;">
+            <a href="{{ invitation_url }}" style="display:inline-block; padding:12px 20px; border-radius:8px; background:#0b5d3b; color:#fff; text-decoration:none; font-weight:700;">
+                {% translate "Accepter l’invitation" %}
+            </a>
+        </p>
+        <p>{% translate "Cette invitation expire le" %} {{ invitation.expires_at|date:"d/m/Y H:i" }}.</p>
+        <p style="color:#5b6b62; font-size:13px;">{% translate "Si vous ne vous attendez pas à recevoir cette invitation, vous pouvez ignorer ce message." %}</p>
+    </main>
+</body>
+</html>

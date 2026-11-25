@@ -33,7 +33,7 @@ DEBUG = os.getenv('DEBUG', 'False').lower() in ('true', '1', 'yes')
 
 ALLOWED_HOSTS = [
     host.strip()
-    for host in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1,192.168.1.6,192.168.4.2:8000').split(',')
+    for host in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1,192.168.1.86,192.168.1.6,192.168.4.2:8000').split(',')
     if host.strip()
 ]
 

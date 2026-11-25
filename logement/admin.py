@@ -1,9 +1,26 @@
 from django.contrib import admin
 from .models import (
-    AvisLogement, BlocageCalendrier, Etablissement, Logement, PhotoLogement, VideoLogement,
+    AvisLogement, BlocageCalendrier, EmployeEtablissement, Etablissement,
+    InvitationEmployeEtablissement, Logement, PhotoLogement, VideoLogement,
     Reservation, Paiement, DisponibiliteCalendrier, FavoriLogement,
     SignalementAvis,
 )
+
+
+@admin.register(EmployeEtablissement)
+class EmployeEtablissementAdmin(admin.ModelAdmin):
+    list_display = ['user', 'etablissement', 'role', 'created_at']
+    list_filter = ['role', 'etablissement__type_etablissement']
+    search_fields = ['user__username', 'user__email', 'etablissement__nom']
+    readonly_fields = ['created_at']
+
+
+@admin.register(InvitationEmployeEtablissement)
+class InvitationEmployeEtablissementAdmin(admin.ModelAdmin):
+    list_display = ['email', 'etablissement', 'role', 'expires_at', 'accepted_at', 'revoked_at']
+    list_filter = ['role', 'etablissement__type_etablissement']
+    search_fields = ['email', 'etablissement__nom']
+    readonly_fields = ['token', 'created_at']
 
 
 @admin.register(Etablissement)

@@ -482,10 +482,10 @@
         </div>
     </section>
 
-    {% if request.user.profile.account_type == "hotel" %}
-        <a class="reservations-back" href="{% url 'accounts:dashboard_hotel' %}">← {% translate "Retour au tableau de bord" %}</a>
+    {% if establishment_is_owner %}
+        <a class="reservations-back" href="{% url 'logement:gestion_logements' %}">← {% translate "Retour à la gestion" %}</a>
     {% else %}
-        <a class="reservations-back" href="{% url 'accounts:dashboard_residence' %}">← {% translate "Retour au tableau de bord" %}</a>
+        <a class="reservations-back" href="{% url 'home' %}">← {% translate "Retour à l’accueil" %}</a>
     {% endif %}
 </div>
 

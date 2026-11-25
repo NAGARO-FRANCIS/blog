@@ -388,29 +388,33 @@
                 </div>
             {% endif %}
 
-            <hr class="panel-divider">
+            {% if can_manage_calendar %}
+                <hr class="panel-divider">
 
-            <h2>{% translate "Bloquer une période" %}</h2>
-            <form method="post">
-                {% csrf_token %}
-                {{ blocage_form.logement.as_hidden }}
+                <h2>{% translate "Bloquer une période" %}</h2>
+                <form method="post">
+                    {% csrf_token %}
+                    {{ blocage_form.logement.as_hidden }}
 
-                <label for="{{ blocage_form.date_debut.id_for_label }}">{% translate "Du" %}</label>
-                {{ blocage_form.date_debut }}
-                {% if blocage_form.date_debut.errors %}<div class="field-errors">{{ blocage_form.date_debut.errors|join:" " }}</div>{% endif %}
+                    <label for="{{ blocage_form.date_debut.id_for_label }}">{% translate "Du" %}</label>
+                    {{ blocage_form.date_debut }}
+                    {% if blocage_form.date_debut.errors %}<div class="field-errors">{{ blocage_form.date_debut.errors|join:" " }}</div>{% endif %}
 
-                <label for="{{ blocage_form.date_fin.id_for_label }}">{% translate "Au" %}</label>
-                {{ blocage_form.date_fin }}
-                {% if blocage_form.date_fin.errors %}<div class="field-errors">{{ blocage_form.date_fin.errors|join:" " }}</div>{% endif %}
+                    <label for="{{ blocage_form.date_fin.id_for_label }}">{% translate "Au" %}</label>
+                    {{ blocage_form.date_fin }}
+                    {% if blocage_form.date_fin.errors %}<div class="field-errors">{{ blocage_form.date_fin.errors|join:" " }}</div>{% endif %}
 
-                <label for="{{ blocage_form.motif.id_for_label }}">{% translate "Motif" %}</label>
-                {{ blocage_form.motif }}
-                {% if blocage_form.motif.errors %}<div class="field-errors">{{ blocage_form.motif.errors|join:" " }}</div>{% endif %}
+                    <label for="{{ blocage_form.motif.id_for_label }}">{% translate "Motif" %}</label>
+                    {{ blocage_form.motif }}
+                    {% if blocage_form.motif.errors %}<div class="field-errors">{{ blocage_form.motif.errors|join:" " }}</div>{% endif %}
 
-                {% if blocage_form.non_field_errors %}<div class="field-errors" role="alert">{{ blocage_form.non_field_errors|join:" " }}</div>{% endif %}
+                    {% if blocage_form.non_field_errors %}<div class="field-errors" role="alert">{{ blocage_form.non_field_errors|join:" " }}</div>{% endif %}
 
-                <button type="submit">{% translate "Bloquer les dates" %}</button>
-            </form>
+                    <button type="submit">{% translate "Bloquer les dates" %}</button>
+                </form>
+            {% else %}
+                <p>{% translate "La réception peut consulter le calendrier, mais seuls le gérant et le propriétaire peuvent bloquer des dates." %}</p>
+            {% endif %}
         </aside>
 
         <!-- Calendrier -->

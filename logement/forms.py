@@ -1,9 +1,92 @@
 from django import forms
+from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.forms import inlineformset_factory, modelformset_factory
 from django.utils.translation import gettext_lazy as _
-from .models import BlocageCalendrier, Etablissement, Logement, PhotoLogement, VideoLogement, Reservation
+from accounts.models import Profile
+from .models import (
+    BlocageCalendrier,
+    EmployeEtablissement,
+    Etablissement,
+    Logement,
+    PhotoLogement,
+    VideoLogement,
+    Reservation,
+)
 from datetime import datetime, timedelta
+
+
+class InvitationEmployeEtablissementForm(forms.Form):
+    email = forms.EmailField(label=_('Adresse e-mail de l’employé'))
+    role = forms.ChoiceField(
+        label=_('Fonction'),
+        choices=EmployeEtablissement.ROLE_CHOICES,
+    )
+
+    def __init__(self, *args, proprietaire, **kwargs):
+        self.proprietaire = proprietaire
+        super().__init__(*args, **kwargs)
+
+    def clean_email(self):
+        email = self.cleaned_data['email'].strip().lower()
+        if self.proprietaire.email and email.casefold() == self.proprietaire.email.casefold():
+            raise ValidationError(_('Le propriétaire gère déjà cet établissement.'))
+        existing_user = User.objects.filter(email__iexact=email).first()
+        if existing_user and Etablissement.objects.filter(proprietaire=existing_user).exists():
+            raise ValidationError(_('Ce compte gère déjà un établissement.'))
+        if existing_user and EmployeEtablissement.objects.filter(user=existing_user).exists():
+            raise ValidationError(_('Ce compte est déjà rattaché à un établissement.'))
+        return email
+
+
+class InvitationEmployeInscriptionForm(UserCreationForm):
+    ville = forms.CharField(
+        label=_('Ville de résidence'),
+        max_length=100,
+        widget=forms.TextInput(attrs={'autocomplete': 'address-level2'}),
+    )
+    telephone = forms.CharField(
+        label=_('Téléphone'),
+        max_length=20,
+        widget=forms.TextInput(attrs={'autocomplete': 'tel'}),
+    )
+
+    class Meta:
+        model = User
+        fields = ['first_name', 'last_name', 'username']
+
+    def save(self, *, email, etablissement_nom, commit=True):
+        user = super().save(commit=False)
+        user.email = email
+        user.is_active = True
+        if commit:
+            user.save()
+            profile, _ = Profile.objects.get_or_create(
+                user=user,
+                defaults={
+                    'ville': self.cleaned_data['ville'],
+                    'telephone': self.cleaned_data['telephone'],
+                },
+            )
+            profile.account_type = 'individu'
+            profile.role = 'locataire'
+            profile.ville = self.cleaned_data['ville']
+            profile.profession = _('Employé de %(establishment)s') % {
+                'establishment': etablissement_nom,
+            }
+            profile.telephone = self.cleaned_data['telephone']
+            profile.email_verified = True
+            profile.save(update_fields=[
+                'account_type',
+                'role',
+                'ville',
+                'profession',
+                'telephone',
+                'email_verified',
+            ])
+        return user
 
 
 LOGEMENT_FIELD_LABELS = {

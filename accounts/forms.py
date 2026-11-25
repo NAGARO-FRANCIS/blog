@@ -428,6 +428,16 @@ class ProfessionalSignUpForm(UserCreationForm):
         
         if commit:
             prof_profile.save()
+            from logement.models import Etablissement
+
+            Etablissement.objects.get_or_create(
+                proprietaire=user,
+                defaults={
+                    'nom': prof_profile.establishment_name,
+                    'type_etablissement': establishment_type,
+                    'ville': prof_profile.establishment_city,
+                },
+            )
         
         return user
 

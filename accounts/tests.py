@@ -29,6 +29,7 @@ from .models import (
 )
 from .notification_service import notify_user
 from .views import send_sms
+from logement.models import Etablissement
 
 
 class ProfileEditFormTests(TestCase):
@@ -266,10 +267,12 @@ class AccountActivationTests(TestCase):
             )
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(
-            User.objects.get(username='hotel_manager_test').profile.telephone,
-            '+2250701020304',
-        )
+        hotel_owner = User.objects.get(username='hotel_manager_test')
+        self.assertEqual(hotel_owner.profile.telephone, '+2250701020304')
+        etablissement = Etablissement.objects.get(proprietaire=hotel_owner)
+        self.assertEqual(etablissement.nom, 'Hôtel test')
+        self.assertEqual(etablissement.type_etablissement, 'hotel')
+        self.assertEqual(etablissement.ville, 'Abidjan')
         notification = Notification.objects.get(
             recipient=administrator,
             notification_type='system',

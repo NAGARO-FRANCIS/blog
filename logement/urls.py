@@ -1,6 +1,7 @@
 from django.urls import path
 from .views import (
     home, listings_all_types, choisir_type_annonce, ajouter_logement, modifier_logement, supprimer_logement,
+    equipe_etablissement, accepter_invitation_employe,
     mes_logements, gestion_logements,
     mes_reservations, mes_reservations_client, changer_statut_reservation, annuler_reservation,
     calendrier_reservations, mes_paiements, confirmer_paiement_especes, marquer_paiement_rembourse,
@@ -22,6 +23,8 @@ urlpatterns = [
     path('<int:id>/supprimer/', supprimer_logement, name='supprimer_logement'),
     path('mes-logements/', mes_logements, name='mes_logements'),
     path('gestion/', gestion_logements, name='gestion_logements'),
+    path('equipe/', equipe_etablissement, name='equipe_etablissement'),
+    path('equipe/invitation/<uuid:token>/', accepter_invitation_employe, name='accepter_invitation_employe'),
     
     # Gestion des réservations
     path('reservations/', mes_reservations, name='mes_reservations'),

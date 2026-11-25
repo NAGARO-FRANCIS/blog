@@ -153,11 +153,37 @@
                 <li><a href="{% url 'home' %}">🏠 {% translate "Accueil" %}</a></li>
                 <li><a href="{% url 'logement:home' %}">🏘️ {% translate "Annonces" %}</a></li>
                 {% if request.user.is_authenticated %}
-                    {% if request.user.profile.account_type == 'individu' and request.user.profile.role != 'touriste' or request.user.profile.account_type in 'hotel,residence' %}
+                    {% if establishment_is_owner %}
                         <li><a href="{% url 'logement:ajouter_logement' %}" class="btn btn-primary btn-sm">➕ {% translate "Publier" %}</a></li>
                         <li><a href="{% url 'logement:mes_logements' %}">📋 {% translate "Mes annonces" %}</a></li>
+                    {% elif not establishment_role %}
+                        {% if request.user.profile.account_type == 'individu' and request.user.profile.role != 'touriste' or request.user.profile.account_type in 'hotel,residence' %}
+                            <li><a href="{% url 'logement:ajouter_logement' %}" class="btn btn-primary btn-sm">➕ {% translate "Publier" %}</a></li>
+                            <li><a href="{% url 'logement:mes_logements' %}">📋 {% translate "Mes annonces" %}</a></li>
+                        {% endif %}
                     {% endif %}
                     <li><a href="{% url 'accounts:dashboard' %}">📊 {% translate "Dashboard" %}</a></li>
+                    {% if establishment_can_view_reservations %}
+                        <li><a href="{% url 'logement:mes_reservations' %}">🛎️ {% translate "Réservations établissement" %}</a></li>
+                    {% endif %}
+                    {% if establishment_can_view_payments %}
+                        <li><a href="{% url 'logement:mes_paiements' %}">💵 {% translate "Caisse" %}</a></li>
+                    {% endif %}
+                    {% if establishment_can_view_calendar %}
+                        <li><a href="{% url 'logement:calendrier_reservations' %}">📆 {% translate "Calendrier hôtel/résidence" %}</a></li>
+                    {% endif %}
+                    {% if establishment_can_view_clients %}
+                        <li><a href="{% url 'logement:mes_clients' %}">👤 {% translate "Clients de l’établissement" %}</a></li>
+                    {% endif %}
+                    {% if establishment_can_view_statistics %}
+                        <li><a href="{% url 'logement:statistiques' %}">📈 {% translate "Statistiques établissement" %}</a></li>
+                    {% endif %}
+                    {% if establishment_can_view_reviews %}
+                        <li><a href="{% url 'logement:avis_clients' %}">⭐ {% translate "Avis établissement" %}</a></li>
+                    {% endif %}
+                    {% if establishment_can_manage_team %}
+                        <li><a href="{% url 'logement:equipe_etablissement' %}">👥 {% translate "Gérer l’équipe" %}</a></li>
+                    {% endif %}
                     <li style="position: relative;">
                         <a href="{% url 'accounts:notifications' %}">🔔 {% translate "Notifications" %}<span class="notification-badge js-notif-badge">0</span></a>
                     </li>

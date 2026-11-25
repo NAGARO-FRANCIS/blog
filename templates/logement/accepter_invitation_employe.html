@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% load i18n %}
+
+{% block title %}{% translate "Invitation à rejoindre l’équipe" %}{% endblock %}
+
+{% block content %}
+<main class="container" style="max-width: 720px; margin: 2rem auto; padding: 0 1rem;">
+    <section class="card" style="padding: 1.5rem;">
+        <h1>{% translate "Rejoindre l’équipe" %}</h1>
+        <p>{{ invitation.etablissement.nom }} — {{ invitation.get_role_display }}</p>
+        <p>{% translate "Invitation envoyée à" %} <strong>{{ invitation.email }}</strong></p>
+
+        {% if invitation_error %}
+            <p role="alert">{{ invitation_error }}</p>
+        {% elif existing_user %}
+            {% if existing_user.is_active %}
+                {% if request.user.is_authenticated %}
+                    <form method="post">
+                        {% csrf_token %}
+                        <button class="btn btn-primary" type="submit" name="action" value="accepter">
+                            {% translate "Accepter et rejoindre l’équipe" %}
+                        </button>
+                    </form>
+                {% else %}
+                    <p>{% translate "Connectez-vous avec le compte associé à cette adresse pour accepter l’invitation." %}</p>
+                    <a class="btn btn-primary" href="{{ login_url }}">{% translate "Se connecter pour accepter" %}</a>
+                {% endif %}
+            {% else %}
+                <p role="alert">{% translate "Un compte existe déjà pour cette adresse, mais il n’est pas encore activé. Activez-le avant d’accepter l’invitation." %}</p>
+                <a href="{% url 'accounts:resend_activation' %}">{% translate "Renvoyer le lien d’activation" %}</a>
+            {% endif %}
+        {% else %}
+            <p>{% translate "Créez votre compte avec cette adresse e-mail. La fonction sera attribuée par l’établissement." %}</p>
+            <form method="post">
+                {% csrf_token %}
+                {% if form.non_field_errors %}<div role="alert">{{ form.non_field_errors }}</div>{% endif %}
+                {% for field in form %}
+                    <div style="margin: .9rem 0;">
+                        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                        {% if field.help_text %}<div>{{ field.help_text }}</div>{% endif %}
+                        {% for error in field.errors %}<div role="alert">{{ error }}</div>{% endfor %}
+                    </div>
+                {% endfor %}
+                <button class="btn btn-primary" type="submit">{% translate "Créer mon compte et rejoindre l’équipe" %}</button>
+            </form>
+        {% endif %}
+    </section>
+</main>
+{% endblock %}
