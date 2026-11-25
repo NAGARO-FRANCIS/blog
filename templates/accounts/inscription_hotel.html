@@ -458,6 +458,18 @@
                     </div>
 
 
+                    <!-- PHOTO DU REPRÉSENTANT -->
+                    <div class="form-group">
+                        <label for="{{ form.photo_profil.id_for_label }}">
+                            {{ form.photo_profil.label }}
+                        </label>
+                        {{ form.photo_profil }}
+                        {% if form.photo_profil.errors %}
+                            <span class="field-error">{{ form.photo_profil.errors.0 }}</span>
+                        {% endif %}
+                    </div>
+
+
                     <!-- MOTS DE PASSE -->
                     <div class="form-row">
 

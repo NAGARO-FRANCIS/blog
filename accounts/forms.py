@@ -256,6 +256,15 @@ class ProfessionalSignUpForm(UserCreationForm):
         max_length=20,
         widget=forms.TextInput(attrs={'placeholder': '+225 01 02 03 04 05'})
     )
+    photo_profil = forms.ImageField(
+        label='Photo de profil',
+        required=False,
+        help_text='Photo personnelle du représentant',
+        widget=forms.FileInput(attrs={
+            'accept': 'image/jpeg,image/png,image/gif',
+            'id': 'professionalProfilePhotoInput',
+        }),
+    )
     
     # Informations de l'établissement
     establishment_name = forms.CharField(
@@ -392,6 +401,9 @@ class ProfessionalSignUpForm(UserCreationForm):
         profile.telephone = self.cleaned_data['telephone']
         profile.type_piece_identite = self.cleaned_data['type_piece_identite']
         profile.numero_piece_identite = self.cleaned_data['numero_piece_identite']
+        photo_profil = self.cleaned_data.get('photo_profil')
+        if photo_profil:
+            profile.photo_profil = process_image(photo_profil)
         if commit:
             profile.save()
             user.profile = profile

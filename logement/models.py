@@ -47,7 +47,6 @@ class EmployeEtablissement(models.Model):
     ROLE_CHOICES = [
         ('gerant', _('Gérant')),
         ('receptionniste', _('Réceptionniste')),
-        ('caissier', _('Caissier')),
     ]
 
     etablissement = models.ForeignKey(

@@ -180,22 +180,31 @@ class AccountActivationTests(TestCase):
         session['individu_role'] = 'touriste'
         session.save()
 
-        response = self.client.post(reverse('accounts:inscription_individu_form'), {
-            'first_name': 'Nagaro',
-            'last_name': 'Touriste',
-            'email': 'nagaro@example.com',
-            'username': 'nagaro_touriste',
-            'telephone': '+22501020304',
-            'ville': 'Abidjan',
-            'quartier': 'Plateaux',
-            'date_naissance': '1990-01-01',
-            'sexe': 'M',
-            'profession': 'Développeur',
-            'type_piece_identite': 'cni',
-            'numero_piece_identite': 'CI123456789',
-            'password1': 'StrongPassword123!',
-            'password2': 'StrongPassword123!',
-        })
+        image_bytes = io.BytesIO()
+        Image.new('RGB', (10, 10), (80, 120, 160)).save(image_bytes, format='JPEG')
+
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            response = self.client.post(reverse('accounts:inscription_individu_form'), {
+                'first_name': 'Nagaro',
+                'last_name': 'Touriste',
+                'email': 'nagaro@example.com',
+                'username': 'nagaro_touriste',
+                'telephone': '+22501020304',
+                'ville': 'Abidjan',
+                'quartier': 'Plateaux',
+                'date_naissance': '1990-01-01',
+                'sexe': 'M',
+                'profession': 'Développeur',
+                'photo_profil': SimpleUploadedFile(
+                    'touriste.jpg',
+                    image_bytes.getvalue(),
+                    content_type='image/jpeg',
+                ),
+                'type_piece_identite': 'cni',
+                'numero_piece_identite': 'CI123456789',
+                'password1': 'StrongPassword123!',
+                'password2': 'StrongPassword123!',
+            })
 
         self.assertEqual(response.status_code, 302)
         self.assertFalse(response.wsgi_request.user.is_authenticated)
@@ -212,6 +221,9 @@ class AccountActivationTests(TestCase):
         self.assertEqual(
             User.objects.get(username='nagaro_touriste').profile.telephone,
             '+22501020304',
+        )
+        self.assertTrue(
+            User.objects.get(username='nagaro_touriste').profile.photo_profil.name
         )
         send_sms_mock.assert_called_once()
         self.assertEqual(send_sms_mock.call_args.args[0], '+22501020304')
@@ -245,6 +257,11 @@ class AccountActivationTests(TestCase):
                     'telephone': '+2250701020304',
                     'password1': 'StrongPassword123!',
                     'password2': 'StrongPassword123!',
+                    'photo_profil': SimpleUploadedFile(
+                        'manager.jpg',
+                        image_bytes.getvalue(),
+                        content_type='image/jpeg',
+                    ),
                     'establishment_name': 'Hôtel test',
                     'siret_or_rccm': 'CI-HOTEL-TEST-1',
                     'legal_phone': '+2250705060708',
@@ -269,6 +286,8 @@ class AccountActivationTests(TestCase):
         self.assertEqual(response.status_code, 302)
         hotel_owner = User.objects.get(username='hotel_manager_test')
         self.assertEqual(hotel_owner.profile.telephone, '+2250701020304')
+        self.assertTrue(hotel_owner.profile.photo_profil.name)
+        self.assertTrue(hotel_owner.profile.professional_profile.establishment_photo.name)
         etablissement = Etablissement.objects.get(proprietaire=hotel_owner)
         self.assertEqual(etablissement.nom, 'Hôtel test')
         self.assertEqual(etablissement.type_etablissement, 'hotel')
@@ -311,6 +330,11 @@ class AccountActivationTests(TestCase):
                     'telephone': '+2250701020305',
                     'password1': 'StrongPassword123!',
                     'password2': 'StrongPassword123!',
+                    'photo_profil': SimpleUploadedFile(
+                        'manager-residence.jpg',
+                        image_bytes.getvalue(),
+                        content_type='image/jpeg',
+                    ),
                     'establishment_name': 'Résidence test',
                     'siret_or_rccm': 'CI-RESIDENCE-TEST-1',
                     'legal_phone': '+2250705060709',
@@ -333,6 +357,9 @@ class AccountActivationTests(TestCase):
             )
 
         self.assertEqual(response.status_code, 302)
+        residence_owner = User.objects.get(username='residence_manager_test')
+        self.assertTrue(residence_owner.profile.photo_profil.name)
+        self.assertTrue(residence_owner.profile.professional_profile.establishment_photo.name)
         notification = Notification.objects.get(
             recipient=administrator,
             notification_type='system',

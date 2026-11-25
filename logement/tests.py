@@ -1385,7 +1385,7 @@ class EtablissementStaffAccessTests(TestCase):
         revoked = InvitationEmployeEtablissement.objects.create(
             etablissement=self.etablissement,
             email='revoked@example.com',
-            role='caissier',
+            role='receptionniste',
             invited_by=self.owner,
             expires_at=timezone.now() + timedelta(days=7),
             revoked_at=timezone.now(),
@@ -1440,7 +1440,7 @@ class EtablissementStaffAccessTests(TestCase):
         self.assertEqual(etablissement.type_etablissement, 'hotel')
         self.assertEqual(etablissement.ville, 'Abidjan')
 
-    def test_receptionist_can_manage_arrivals_but_not_payments_or_calendar_blocks(self):
+    def test_receptionist_can_manage_arrivals_payments_but_not_calendar_blocks(self):
         receptionist = self.create_employee('staff_reception', 'receptionniste')
         self.client.force_login(receptionist)
 
@@ -1450,7 +1450,8 @@ class EtablissementStaffAccessTests(TestCase):
         self.assertNotContains(reservations, 'Annuler la réservation')
 
         payment_page = self.client.get(reverse('logement:mes_paiements'))
-        self.assertEqual(payment_page.status_code, 403)
+        self.assertEqual(payment_page.status_code, 200)
+        self.assertContains(payment_page, 'Confirmer le paiement reçu')
 
         calendar = self.client.get(reverse('logement:calendrier_reservations'))
         self.assertEqual(calendar.status_code, 200)
@@ -1473,20 +1474,20 @@ class EtablissementStaffAccessTests(TestCase):
         self.reservation.refresh_from_db()
         self.assertEqual(self.reservation.statut, 'checked_in')
 
-    def test_cashier_can_confirm_cash_but_cannot_manage_reservations_or_refunds(self):
-        cashier = self.create_employee('staff_cashier', 'caissier')
-        self.client.force_login(cashier)
+    def test_receptionist_can_confirm_cash_but_cannot_manage_refunds(self):
+        receptionist = self.create_employee('staff_reception_cashier', 'receptionniste')
+        self.client.force_login(receptionist)
 
         payments = self.client.get(reverse('logement:mes_paiements'))
         self.assertEqual(payments.status_code, 200)
         self.assertContains(payments, 'Confirmer le paiement reçu')
         self.assertEqual(
             self.client.get(reverse('logement:mes_reservations')).status_code,
-            403,
+            200,
         )
         self.assertRedirects(
             self.client.get(reverse('accounts:dashboard')),
-            reverse('logement:mes_paiements'),
+            reverse('logement:mes_reservations'),
         )
 
         response = self.client.post(

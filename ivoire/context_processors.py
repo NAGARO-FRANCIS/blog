@@ -32,6 +32,19 @@ def establishment_access(request):
             'establishment_can_manage_team': False,
         }
 
+    if request.user.is_staff:
+        return {
+            'establishment_role': None,
+            'establishment_is_owner': False,
+            'establishment_can_view_reservations': False,
+            'establishment_can_view_payments': False,
+            'establishment_can_view_calendar': False,
+            'establishment_can_view_clients': False,
+            'establishment_can_view_statistics': False,
+            'establishment_can_view_reviews': False,
+            'establishment_can_manage_team': False,
+        }
+
     from logement.access import (
         OWNER_ROLE,
         ROLE_PERMISSIONS,

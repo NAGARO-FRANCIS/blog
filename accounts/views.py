@@ -736,13 +736,14 @@ def upload_document(request):
 @login_required
 def dashboard(request):
     """Redirection vers le dashboard approprié selon le type de compte"""
+    if request.user.is_staff:
+        return redirect('adminpanel:dashboard')
+
     from logement.access import get_establishment_access
 
     _, establishment_role = get_establishment_access(request.user)
     if establishment_role in ('gerant', 'receptionniste'):
         return redirect('logement:mes_reservations')
-    if establishment_role == 'caissier':
-        return redirect('logement:mes_paiements')
 
     try:
         profile = request.user.profile

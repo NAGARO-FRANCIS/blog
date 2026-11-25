@@ -153,6 +153,10 @@
                 <li><a href="{% url 'home' %}">🏠 {% translate "Accueil" %}</a></li>
                 <li><a href="{% url 'logement:home' %}">🏘️ {% translate "Annonces" %}</a></li>
                 {% if request.user.is_authenticated %}
+                    {% if request.user.is_staff %}
+                        <li><a href="{% url 'adminpanel:dashboard' %}">🛡️ {% translate "Tour de contrôle" %}</a></li>
+                        <li><a href="{% url 'accounts:logout' %}">🚪 {% translate "Déconnexion" %}</a></li>
+                    {% else %}
                     {% if establishment_is_owner %}
                         <li><a href="{% url 'logement:ajouter_logement' %}" class="btn btn-primary btn-sm">➕ {% translate "Publier" %}</a></li>
                         <li><a href="{% url 'logement:mes_logements' %}">📋 {% translate "Mes annonces" %}</a></li>
@@ -191,6 +195,7 @@
                     <li><a href="{% url 'accounts:profil' %}">👤 {% translate "Profil" %}</a></li>
                     <li><a href="{% url 'accounts:rechercher_profils' %}">🔎 {% translate "Rechercher des profils" %}</a></li>
                     <li><a href="{% url 'accounts:logout' %}">🚪 {% translate "Déconnexion" %}</a></li>
+                    {% endif %}
                 {% else %}
                     <li><a href="{% url 'accounts:login' %}">🔐 {% translate "Connexion" %}</a></li>
                     <li><a href="{% url 'accounts:inscription' %}" class="btn btn-primary btn-sm">📝 {% translate "S'inscrire" %}</a></li>

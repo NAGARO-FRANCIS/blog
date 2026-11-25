@@ -38,8 +38,6 @@ ROLE_PERMISSIONS = {
         'update_reservations',
         'view_calendar',
         'view_clients',
-    },
-    'caissier': {
         'view_payments',
         'confirm_cash_payment',
     },
@@ -48,6 +46,8 @@ ROLE_PERMISSIONS = {
 
 def get_establishment_access(user):
     if not user.is_authenticated:
+        return None, None
+    if user.is_staff:
         return None, None
 
     establishment = Etablissement.objects.filter(proprietaire=user).first()

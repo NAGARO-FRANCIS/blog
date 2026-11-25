@@ -11,6 +11,9 @@
         <!-- ── HEADER ── -->
         <header class="dr-header">
             <div class="dr-header__left">
+                {% if prof_profile and prof_profile.establishment_photo %}
+                    <img class="dr-header__photo" src="{{ prof_profile.establishment_photo.url }}" alt="{{ prof_profile.establishment_name }}">
+                {% endif %}
                 <span class="dr-header__flag">🇨🇮</span>
                 <div>
                     <h1 class="dr-header__title">
@@ -202,6 +205,13 @@
     display: flex;
     align-items: center;
     gap: 16px;
+}
+.dr-header__photo {
+    width: 72px;
+    height: 72px;
+    border-radius: 12px;
+    object-fit: cover;
+    border: 2px solid var(--dr-border);
 }
 .dr-header__flag { font-size: 2.4rem; line-height: 1; }
 .dr-header__title {

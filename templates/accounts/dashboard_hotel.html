@@ -11,6 +11,9 @@
         <!-- ── HEADER ── -->
         <header class="dh-header">
             <div class="dh-header__left">
+                {% if prof_profile and prof_profile.establishment_photo %}
+                    <img class="dh-header__photo" src="{{ prof_profile.establishment_photo.url }}" alt="{{ prof_profile.establishment_name }}">
+                {% endif %}
                 <span class="dh-header__flag">🇨🇮</span>
                 <div>
                     <h1 class="dh-header__title">
@@ -230,6 +233,13 @@
     box-shadow: var(--dh-shadow);
 }
 .dh-header__left { display: flex; align-items: center; gap: 16px; }
+.dh-header__photo {
+    width: 72px;
+    height: 72px;
+    border-radius: 12px;
+    object-fit: cover;
+    border: 2px solid var(--dh-border);
+}
 .dh-header__flag { font-size: 2.4rem; line-height: 1; }
 .dh-header__title {
     font-size: 1.35rem;
