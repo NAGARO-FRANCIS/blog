@@ -1,0 +1,267 @@
+{% extends 'base.html' %}
+{% load i18n %}
+
+{% block title %}{% translate "Documents reçus" %} — Ivoire Connect{% endblock %}
+
+{% block content %}
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<main class="verification-wait">
+    <section class="verification-wait__card" aria-labelledby="verification-wait-title">
+        <div class="verification-wait__stripe" aria-hidden="true"></div>
+
+        <div class="verification-wait__content">
+            <div class="verification-wait__icon" aria-hidden="true">✓</div>
+            <p class="verification-wait__eyebrow">{% translate "Dossier reçu" %}</p>
+            <h1 id="verification-wait-title">{% translate "Vos documents sont en cours d’analyse" %}</h1>
+            <p class="verification-wait__intro">
+                {% translate "Les trois pièces ont bien été transmises à notre équipe. Votre dossier est maintenant en attente de vérification." %}
+            </p>
+
+            <!-- Documents transmis -->
+            <div class="verification-wait__progress" role="status" aria-label="{% translate 'Trois documents reçus sur trois' %}">
+                <div class="verification-wait__progress-heading">
+                    <span>{% translate "Documents transmis" %}</span>
+                    <strong>3 / 3</strong>
+                </div>
+                <div class="verification-wait__track" aria-hidden="true"><span></span></div>
+                <p>{% translate "Recto, verso et selfie reçus" %}</p>
+            </div>
+
+            <!-- Délai -->
+            <div class="verification-wait__notice">
+                <span class="verification-wait__notice-icon" aria-hidden="true">⏱</span>
+                <div>
+                    <h2>{% translate "Délai d’analyse" %}</h2>
+                    <p>{% translate "L’analyse des résultats prend au minimum 30 minutes. Merci de patienter pendant l’examen de votre dossier." %}</p>
+                </div>
+            </div>
+
+            <!-- Suite -->
+            <div class="verification-wait__next">
+                <span class="verification-wait__next-icon" aria-hidden="true">🔔</span>
+                <p>{% translate "Vous recevrez une notification et un e-mail dès que notre équipe aura terminé l’analyse." %}</p>
+            </div>
+
+            <!-- Étapes -->
+            <ol class="verification-wait__steps" aria-label="{% translate 'Étapes de vérification' %}">
+                <li class="verification-wait__step verification-wait__step--done">
+                    <span aria-hidden="true">✓</span>
+                    <p>{% translate "Documents envoyés" %}</p>
+                </li>
+                <li class="verification-wait__step verification-wait__step--current" aria-current="step">
+                    <span aria-hidden="true">2</span>
+                    <p>{% translate "Analyse par notre équipe" %}</p>
+                </li>
+                <li class="verification-wait__step">
+                    <span aria-hidden="true">3</span>
+                    <p>{% translate "Résultat par notification" %}</p>
+                </li>
+            </ol>
+
+            <a class="verification-wait__link" href="{% url 'accounts:verification_docs' %}">
+                {% translate "Consulter mes documents" %}
+            </a>
+        </div>
+    </section>
+</main>
+
+<style>
+    /* ══════════════════════════════════════════════
+       Vérification en attente — Ivoire Connect
+       Palette Côte d'Ivoire : orange · blanc · vert
+       Plan : 1 Base · 2 Carte · 3 Blocs d'information · 4 Étapes · 5 Bouton · 6 Responsive
+    ══════════════════════════════════════════════ */
+
+    /* ── 1. Base ── */
+    .verification-wait {
+        --ci-orange: #F77F00;
+        --ci-orange-hover: #FF9122;
+        --ci-orange-soft: #FFF1E0;
+        --ci-orange-text: #8A4300;
+        --ci-green: #009E60;
+        --ci-green-deep: #0B5D3B;
+        --ci-green-soft: #E6F4EC;
+        --ci-ink: #10231A;
+        --ci-muted: #5B6B62;
+        --ci-line: #DCE5DF;
+        --ci-bg: #F3F7F4;
+        --ci-white: #FFFFFF;
+
+        display: grid;
+        place-items: center;
+        padding: 2.5rem 1.25rem;
+        background: var(--ci-bg);
+        color: var(--ci-ink);
+        font: 400 15px/1.5 'Figtree', system-ui, sans-serif;
+    }
+
+    .verification-wait *,
+    .verification-wait *::before,
+    .verification-wait *::after { box-sizing: border-box; }
+
+    .verification-wait :where(h1, h2, p, ol) { margin: 0; padding: 0; }
+    .verification-wait :focus-visible { outline: 3px solid var(--ci-orange); outline-offset: 2px; }
+
+    /* ── 2. Carte ── */
+    .verification-wait__card {
+        width: min(100%, 700px);
+        overflow: hidden;
+        border: 1px solid var(--ci-line);
+        border-radius: 24px;
+        background: var(--ci-white);
+        text-align: center;
+    }
+
+    .verification-wait__stripe {
+        height: 8px;
+        background: linear-gradient(90deg,
+            var(--ci-orange) 0 33.33%,
+            #E9EFEB 33.33% 66.66%,
+            var(--ci-green) 66.66% 100%);
+    }
+
+    .verification-wait__content { padding: clamp(1.5rem, 6vw, 3.25rem); }
+
+    .verification-wait__icon {
+        display: grid;
+        place-items: center;
+        width: 68px;
+        height: 68px;
+        margin: 0 auto 1rem;
+        border-radius: 50%;
+        background: var(--ci-green);
+        color: var(--ci-white);
+        font-size: 1.9rem;
+        font-weight: 700;
+    }
+
+    .verification-wait__eyebrow { margin-bottom: 6px; color: var(--ci-green-deep); font-size: 14px; font-weight: 600; }
+
+    .verification-wait h1 {
+        font: 700 clamp(1.5rem, 4vw, 2.1rem)/1.2 'Bricolage Grotesque', 'Figtree', sans-serif;
+        letter-spacing: -.01em;
+        color: var(--ci-ink);
+    }
+
+    .verification-wait__intro { max-width: 520px; margin: 14px auto 1.75rem; color: var(--ci-muted); font-size: 16px; line-height: 1.65; }
+
+    /* ── 3. Blocs d'information ── */
+    .verification-wait__progress {
+        padding: 1.1rem 1.25rem;
+        border: 1px solid #BFE0CE;
+        border-radius: 16px;
+        background: var(--ci-green-soft);
+        text-align: left;
+    }
+
+    .verification-wait__progress-heading { display: flex; justify-content: space-between; gap: 12px; font-weight: 500; }
+    .verification-wait__progress-heading strong { color: var(--ci-green-deep); }
+
+    .verification-wait__track { height: 10px; margin: 12px 0 8px; overflow: hidden; border-radius: 99px; background: #CFE6D8; }
+    .verification-wait__track span {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, var(--ci-green), var(--ci-orange));
+    }
+
+    .verification-wait__progress > p { color: var(--ci-muted); font-size: 14px; }
+
+    .verification-wait__notice,
+    .verification-wait__next {
+        display: flex;
+        align-items: flex-start;
+        gap: 14px;
+        margin-top: 1rem;
+        padding: 1.1rem 1.25rem;
+        border-radius: 16px;
+        text-align: left;
+    }
+
+    .verification-wait__notice { border: 1px solid #F6D9B0; border-left: 4px solid var(--ci-orange); background: var(--ci-orange-soft); }
+    .verification-wait__next { align-items: center; border: 1px solid #BFE0CE; background: var(--ci-green-soft); }
+
+    .verification-wait__notice-icon,
+    .verification-wait__next-icon {
+        display: grid;
+        place-items: center;
+        flex: 0 0 40px;
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        background: var(--ci-white);
+        font-size: 1.2rem;
+    }
+
+    .verification-wait__notice h2 { margin-bottom: 3px; color: var(--ci-orange-text); font: 700 1.05rem 'Bricolage Grotesque', 'Figtree', sans-serif; }
+    .verification-wait__notice p { color: #6F3A00; line-height: 1.55; }
+    .verification-wait__next p { color: var(--ci-green-deep); line-height: 1.55; }
+
+    /* ── 4. Étapes ── */
+    .verification-wait__steps {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        margin: 1.75rem 0;
+        list-style: none;
+    }
+
+    .verification-wait__step { display: flex; align-items: center; gap: 10px; color: var(--ci-muted); text-align: left; }
+
+    .verification-wait__step span {
+        display: grid;
+        place-items: center;
+        flex: 0 0 32px;
+        width: 32px;
+        height: 32px;
+        border: 2px solid var(--ci-line);
+        border-radius: 50%;
+        font-size: 14px;
+        font-weight: 700;
+    }
+
+    .verification-wait__step p { font-size: 14px; line-height: 1.35; }
+
+    .verification-wait__step--done { color: var(--ci-green-deep); }
+    .verification-wait__step--done span { border-color: var(--ci-green); background: var(--ci-green); color: var(--ci-white); }
+
+    .verification-wait__step--current { color: var(--ci-ink); font-weight: 600; }
+    .verification-wait__step--current span { border-color: var(--ci-orange); background: var(--ci-orange); color: var(--ci-ink); }
+
+    /* ── 5. Bouton ── */
+    .verification-wait__link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 48px;
+        padding: 0.65rem 1.6rem;
+        border-radius: 12px;
+        background: var(--ci-orange);
+        color: var(--ci-ink);
+        font-size: 16px;
+        font-weight: 600;
+        text-decoration: none;
+        transition: background-color .15s ease, transform .1s ease;
+    }
+
+    .verification-wait__link:hover { background: var(--ci-orange-hover); transform: translateY(-1px); }
+
+    /* ── 6. Responsive ── */
+    @media (max-width: 580px) {
+        .verification-wait { padding: 1rem 0.75rem; }
+        .verification-wait__card { border-radius: 18px; }
+        .verification-wait__steps { grid-template-columns: 1fr; gap: 12px; }
+        .verification-wait__link { width: 100%; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .verification-wait * { transition: none !important; }
+        .verification-wait__link:hover { transform: none; }
+    }
+</style>
+{% endblock %}

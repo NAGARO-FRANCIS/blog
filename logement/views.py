@@ -458,6 +458,8 @@ def paiement_reservation(request, reservation_id):
     import importlib
     import os
     import json
+    import logging
+    from django.conf import settings
     from django.http import JsonResponse
     from django.contrib import messages
 
@@ -505,6 +507,89 @@ def paiement_reservation(request, reservation_id):
     # Traitement POST (traitement du paiement)
     if request.method == 'POST':
         payment_method = request.POST.get('payment_method', 'stripe')
+
+        if payment_method == 'saspay':
+            from .saspay_paiement import (
+                SasPayAPIError,
+                SasPayNotConfigured,
+                initier_paiement,
+            )
+
+            paiement = None
+            try:
+                with transaction.atomic():
+                    paiement, created = Paiement.objects.get_or_create(
+                        reservation=reservation,
+                        defaults={
+                            'montant': reservation.montant_final,
+                            'methode': 'saspay',
+                            'statut': 'pending',
+                        },
+                    )
+                    paiement = Paiement.objects.select_for_update().get(pk=paiement.pk)
+                    if paiement.statut == 'completed':
+                        return JsonResponse({
+                            'success': True,
+                            'message': _('Cette réservation est déjà payée.'),
+                            'redirect_url': reverse(
+                                'logement:confirmation_reservation',
+                                args=[reservation.id],
+                            ),
+                        })
+                    if not created and paiement.methode != 'saspay':
+                        return JsonResponse({
+                            'success': False,
+                            'message': _(
+                                'Un autre mode de paiement est déjà associé à cette réservation.'
+                            ),
+                        }, status=409)
+
+                    paiement.methode = 'saspay'
+                    paiement.montant = reservation.montant_final
+                    paiement.save(update_fields=['methode', 'montant'])
+
+                    app_url = settings.APP_URL or request.build_absolute_uri('/').rstrip('/')
+                    return_url = app_url + reverse(
+                        'logement:saspay_retour',
+                        args=[reservation.id],
+                    )
+                    checkout_url = initier_paiement(paiement, return_url)
+            except SasPayNotConfigured:
+                return JsonResponse({
+                    'success': False,
+                    'message': _("Le paiement SasPay n'est pas encore configuré."),
+                }, status=503)
+            except SasPayAPIError as exc:
+                logging.getLogger(__name__).exception(
+                    'SasPay : initialisation impossible pour le paiement %s',
+                    paiement.pk if paiement is not None else None,
+                )
+                if exc.status_code in (401, 403):
+                    status_code = 503
+                    message = _(
+                        'La configuration ou les autorisations SasPay doivent être vérifiées.'
+                    )
+                elif exc.status_code == 429:
+                    status_code = 503
+                    message = _('SasPay est temporairement limité. Réessayez plus tard.')
+                elif exc.status_code == 409:
+                    status_code = 409
+                    message = _(
+                        'SasPay signale un conflit. Vérifiez le paiement avant de réessayer.'
+                    )
+                else:
+                    status_code = 502
+                    message = _("Impossible d'initialiser le paiement SasPay. Réessayez.")
+                return JsonResponse({
+                    'success': False,
+                    'message': message,
+                }, status=status_code)
+
+            return JsonResponse({
+                'success': True,
+                'message': _('Redirection vers la page de paiement SasPay...'),
+                'redirect_url': checkout_url,
+            })
         
         # Créer ou mettre à jour le paiement
         try:
@@ -684,6 +769,55 @@ def paiement_reservation(request, reservation_id):
     }
     
     return render(request, 'logement/paiement_reservation.html', context)
+
+
+@require_http_methods(["GET"])
+def saspay_retour(request, reservation_id):
+    """Re-check the hosted checkout status before confirming a reservation."""
+    import logging
+    from django.contrib import messages
+    from .saspay_paiement import SasPayError, verifier_statut
+
+    reservation = get_object_or_404(Reservation, id=reservation_id)
+    if not _can_access_reservation(request, reservation):
+        return redirect('accounts:login' if not request.user.is_authenticated else 'logement:home')
+
+    paiement = Paiement.objects.filter(
+        reservation=reservation,
+        methode='saspay',
+    ).first()
+    if paiement is None or not paiement.saspay_checkout_session_id:
+        messages.info(request, _('Aucun paiement SasPay à vérifier.'))
+        return redirect('logement:paiement', reservation_id=reservation.id)
+
+    try:
+        paiement = verifier_statut(paiement)
+    except SasPayError:
+        logging.getLogger(__name__).exception(
+            'SasPay : vérification au retour impossible (paiement %s)',
+            paiement.pk,
+        )
+        messages.info(
+            request,
+            _('Le statut du paiement est temporairement indisponible. Réessayez dans un instant.'),
+        )
+        return redirect('logement:confirmation_reservation', reservation_id=reservation.id)
+
+    if paiement.statut == 'completed':
+        if reservation.statut == 'cancelled':
+            messages.warning(
+                request,
+                _('Le paiement a été reçu après l’annulation de la réservation. Contactez le propriétaire.'),
+            )
+        else:
+            messages.success(request, _('Paiement SasPay confirmé. Votre réservation est validée.'))
+        return redirect('logement:confirmation_reservation', reservation_id=reservation.id)
+
+    if paiement.statut == 'failed':
+        messages.error(request, _('Le paiement SasPay a échoué. Vous pouvez réessayer.'))
+        return redirect('logement:paiement', reservation_id=reservation.id)
+    messages.info(request, _('Le paiement SasPay est toujours en cours de vérification.'))
+    return redirect('logement:confirmation_reservation', reservation_id=reservation.id)
 
 
 @require_http_methods(["GET"])

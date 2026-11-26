@@ -26,8 +26,10 @@ from .models import (
     ProfessionalProfile,
     ProfileVerification,
     Subscription,
+    VerificationLog,
 )
 from .notification_service import notify_user
+from .views import get_file_hash
 from .views import send_sms
 from logement.models import Etablissement
 
@@ -977,6 +979,75 @@ class DocumentUploadSecurityTests(TestCase):
         Image.new('RGB', (10, 10), color=color).save(image_bytes, format='JPEG')
         return SimpleUploadedFile(name, image_bytes.getvalue(), content_type='image/jpeg')
 
+    def test_own_document_can_be_resubmitted_for_replacement(self):
+        replacement = self.make_image_upload('recto.jpg', color=(200, 50, 80))
+
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            first = self.client.post(
+                reverse('accounts:upload_document'),
+                {'document_type': 'id_front', 'document_file': replacement},
+            )
+
+            replacement = self.make_image_upload('recto-remplace.jpg', color=(200, 50, 80))
+            second = self.client.post(
+                reverse('accounts:upload_document'),
+                {'document_type': 'id_front', 'document_file': replacement},
+            )
+
+        self.assertRedirects(first, reverse('accounts:verification_docs'))
+        self.assertRedirects(second, reverse('accounts:verification_docs'))
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.verification_status, 'pending')
+        self.assertFalse(self.user.profile.verified)
+        self.assertEqual(
+            DocumentVerification.objects.filter(
+                profile=self.user.profile,
+                document_type='id_front',
+            ).count(),
+            1,
+        )
+
+    def test_reused_file_across_accounts_is_logged_without_rejecting_the_upload(self):
+        other_user = User.objects.create_user(
+            username='other_document_owner',
+            password='StrongPassword123!',
+        )
+        uploaded_bytes = self.make_image_upload('recto-partage.jpg', color=(90, 150, 210))
+        file_hash = get_file_hash(uploaded_bytes)
+        DocumentVerification.objects.create(
+            profile=other_user.profile,
+            document_type='id_front',
+            document_file='existing.jpg',
+            file_hash=file_hash,
+            status='pending',
+        )
+
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            response = self.client.post(
+                reverse('accounts:upload_document'),
+                {
+                    'document_type': 'id_front',
+                    'document_file': self.make_image_upload(
+                        'recto-courant.jpg',
+                        color=(90, 150, 210),
+                    ),
+                },
+            )
+
+        self.assertRedirects(response, reverse('accounts:verification_docs'))
+        self.assertTrue(
+            DocumentVerification.objects.filter(
+                profile=self.user.profile,
+                document_type='id_front',
+            ).exists()
+        )
+        self.assertTrue(
+            VerificationLog.objects.filter(
+                profile=self.user.profile,
+                action='document_uploaded',
+            ).exists()
+        )
+
     def test_forged_image_content_type_is_rejected(self):
         with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
             response = self.client.post(
@@ -1019,6 +1090,27 @@ class DocumentUploadSecurityTests(TestCase):
         self.assertEqual(self.user.profile.verification_status, 'pending')
         self.assertFalse(self.user.profile.verified)
 
+    def test_ajax_upload_returns_success_after_file_is_saved(self):
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            response = self.client.post(
+                reverse('accounts:upload_document'),
+                {
+                    'document_type': 'id_front',
+                    'document_file': self.make_image_upload('ajax-front.jpg'),
+                },
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['success'])
+        self.assertTrue(
+            DocumentVerification.objects.filter(
+                profile=self.user.profile,
+                document_type='id_front',
+                status='pending',
+            ).exists()
+        )
+
     def test_complete_identity_upload_shows_waiting_for_manual_review_message(self):
         with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
             for index, document_type in enumerate(('id_front', 'id_back', 'selfie')):
@@ -1035,9 +1127,35 @@ class DocumentUploadSecurityTests(TestCase):
                 )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Dossier complet — vérification en cours')
+        self.assertContains(response, 'Vos documents sont en cours d’analyse')
+        self.assertContains(response, 'au minimum 30 minutes')
         self.assertContains(response, 'Vous recevrez une notification et un e-mail')
-        self.assertContains(response, 'Notre équipe va vérifier vos informations')
+
+    def test_final_ajax_upload_redirects_to_polished_confirmation_page(self):
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            for index, document_type in enumerate(('id_front', 'id_back', 'selfie')):
+                response = self.client.post(
+                    reverse('accounts:upload_document'),
+                    {
+                        'document_type': document_type,
+                        'document_file': self.make_image_upload(
+                            f'ajax-{document_type}.jpg',
+                            color=(30 + index * 60, 80, 140),
+                        ),
+                    },
+                    HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.json()['success'])
+
+        self.assertEqual(
+            response.json()['redirect_url'],
+            reverse('accounts:verification_pending'),
+        )
+        confirmation = self.client.get(response.json()['redirect_url'])
+        self.assertEqual(confirmation.status_code, 200)
+        self.assertContains(confirmation, 'Dossier reçu')
+        self.assertContains(confirmation, 'au minimum 30 minutes')
 
     def test_verification_page_shows_existing_document_review_statuses(self):
         DocumentVerification.objects.create(
@@ -1060,7 +1178,44 @@ class DocumentUploadSecurityTests(TestCase):
             response.context['document_statuses'],
             {'id_front': 'verified', 'selfie': 'pending'},
         )
+        front_document_url = reverse(
+            'accounts:identity_document_file',
+            args=['id_front'],
+        )
+        self.assertContains(response, f'id="preview-id_front" src="{front_document_url}"')
+        self.assertContains(response, 'id="placeholder-id_front" style="display:none"')
+        self.assertContains(response, 'id="upload-progress-id_front"')
+        self.assertContains(response, 'id="upload-bar-id_front"')
         self.assertContains(response, 'document-statuses')
+
+    def test_identity_document_preview_is_only_served_to_its_owner(self):
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            DocumentVerification.objects.create(
+                profile=self.user.profile,
+                document_type='id_front',
+                document_file=self.make_image_upload('private-front.jpg'),
+                status='pending',
+            )
+
+            response = self.client.get(
+                reverse('accounts:identity_document_file', args=['id_front']),
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response['Content-Type'], 'image/jpeg')
+            self.assertEqual(response['Cache-Control'], 'private, no-store')
+            response.close()
+
+            other_user = User.objects.create_user(
+                username='another_document_viewer',
+                password='StrongPassword123!',
+            )
+            other_client = self.client_class()
+            other_client.force_login(other_user)
+            other_response = other_client.get(
+                reverse('accounts:identity_document_file', args=['id_front']),
+            )
+            self.assertEqual(other_response.status_code, 404)
+            other_response.close()
 
     def test_flagged_profile_can_upload_missing_documents_to_resume_review(self):
         profile = self.user.profile

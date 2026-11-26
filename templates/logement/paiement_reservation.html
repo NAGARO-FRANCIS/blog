@@ -76,7 +76,7 @@
                                 <div class="payment-method-grid">
                                     <!-- MOUV -->
                                     <label class="payment-option">
-                                        <input type="radio" name="payment_method" value="mouv" checked onclick="updatePaymentMethod('mouv')">
+                                        <input type="radio" name="payment_method" value="mouv" {% if not reservation.paiement or reservation.paiement.methode == 'mouv' %}checked{% endif %} onclick="updatePaymentMethod('mouv')">
                                         <div class="method-card mouv">
                                             <span class="method-icon">🟠</span>
                                             <span class="method-name">MOUV</span>
@@ -98,6 +98,15 @@
                                         <div class="method-card wave">
                                             <span class="method-icon">🔵</span>
                                             <span class="method-name">Wave</span>
+                                        </div>
+                                    </label>
+
+                                    <!-- SasPay -->
+                                    <label class="payment-option">
+                                        <input type="radio" name="payment_method" value="saspay" {% if reservation.paiement.methode == 'saspay' %}checked{% endif %} onclick="updatePaymentMethod('saspay')">
+                                        <div class="method-card saspay">
+                                            <span class="method-icon">📱</span>
+                                            <span class="method-name">SasPay</span>
                                         </div>
                                     </label>
                                     
@@ -169,6 +178,17 @@
                                         <input type="tel" class="form-control" id="wave_number" name="wave_number" placeholder="+225 XX XX XX XX">
                                     </div>
                                     <button type="submit" class="btn btn-success btn-lg w-100">✓ {% translate "Confirmer le paiement Wave" %}</button>
+                                </div>
+
+                                <!-- SasPay -->
+                                <div id="method-saspay" class="method-content" style="display:none;">
+                                    <div class="alert alert-info">
+                                        <strong>📱 {% translate "Paiement sécurisé avec SasPay" %}</strong><br>
+                                        {% translate "Payez par Mobile Money ou carte sur la page sécurisée SasPay." %}
+                                    </div>
+                                    <button type="submit" class="btn btn-success btn-lg w-100">
+                                        {% translate "Continuer avec SasPay" %}
+                                    </button>
                                 </div>
 
                                 <!-- Carte Bancaire -->
@@ -326,7 +346,8 @@
 
     // Initialiser avec la première méthode
     document.addEventListener('DOMContentLoaded', function() {
-        updatePaymentMethod('mouv');
+        const selectedMethod = document.querySelector('input[name="payment_method"]:checked');
+        updatePaymentMethod(selectedMethod ? selectedMethod.value : 'mouv');
     });
 </script>
 

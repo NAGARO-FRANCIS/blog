@@ -930,6 +930,8 @@
             <div class="rc-method-icon">
               {% if reservation.paiement.methode == 'mouv' or reservation.paiement.methode == 'orange' or reservation.paiement.methode == 'wave' %}
                 📱
+              {% elif reservation.paiement.methode == 'saspay' %}
+                📱
               {% elif reservation.paiement.methode == 'stripe' %}
                 💳
               {% elif reservation.paiement.methode == 'virement' %}
@@ -947,6 +949,8 @@
                   Orange Money
                 {% elif reservation.paiement.methode == 'wave' %}
                   Wave
+                {% elif reservation.paiement.methode == 'saspay' %}
+                  SasPay
                 {% elif reservation.paiement.methode == 'stripe' %}
                   {% translate "Carte bancaire" %}
                 {% elif reservation.paiement.methode == 'virement' %}
@@ -1010,6 +1014,19 @@
                 {% translate "et envoyez" %}
                 <strong>{{ reservation.montant_final|floatformat:0 }} FCFA</strong>
                 {% translate "pour finaliser." %}
+              </div>
+            </div>
+
+          {% elif reservation.paiement.methode == 'saspay' %}
+            <div class="rc-alert">
+              <span class="rc-alert-icon">📱</span>
+              <div class="rc-alert-text">
+                {% translate "Le paiement est en attente de confirmation par SasPay." %}
+                {% if reservation.paiement.saspay_checkout_url %}
+                  <a href="{{ reservation.paiement.saspay_checkout_url }}" rel="noopener noreferrer">
+                    {% translate "Reprendre le paiement sécurisé" %}
+                  </a>
+                {% endif %}
               </div>
             </div>
 

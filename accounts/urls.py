@@ -7,7 +7,7 @@ from .views import (
     resend_activation,
     verify_phone, resend_phone_code,
     dashboard, dashboard_individu, dashboard_residence, dashboard_hotel,
-    profil, profil_user, rechercher_profils, edit_profil, account_settings, verification_docs, upload_document, verify_profile,
+    profil, profil_user, rechercher_profils, edit_profil, account_settings, verification_docs, verification_pending, identity_document_file, upload_document, verify_profile,
     PasswordChangeView, PasswordResetConfirmView, PasswordResetView,
 )
 from .subscription_views import (
@@ -47,6 +47,8 @@ urlpatterns = [
     
     # Vérification
     path('verification-docs/', verification_docs, name='verification_docs'),
+    path('verification-docs/en-attente/', verification_pending, name='verification_pending'),
+    path('verification-docs/document/<str:document_type>/', identity_document_file, name='identity_document_file'),
     path('upload-document/', upload_document, name='upload_document'),
     
     # Abonnements & Notifications

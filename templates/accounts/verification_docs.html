@@ -3,6 +3,8 @@
 {% translate "Fichier trop volumineux (max 5 Mo)" as error_file_too_large %}
 {% translate "Format non supporté (JPG ou PNG uniquement)" as error_file_type %}
 {% translate "Téléchargement en cours…" as upload_in_progress %}
+{% translate "Échec de l’envoi. Vérifiez votre connexion et réessayez." as upload_failed %}
+{% translate "Document reçu. Actualisation…" as upload_received %}
 {% translate "Envoyé" as document_sent %}
 {% translate "En attente de vérification" as document_pending %}
 {% translate "Approuvé" as document_verified %}
@@ -55,8 +57,8 @@
             {% if all_required_documents_uploaded and not has_rejected_identity_document %}
             <div class="vf-state vf-state--warning">
                 <div class="vf-state__icon vf-state__icon--warn">⏳</div>
-                <h2>{% translate "Dossier complet — vérification en cours" %}</h2>
-                <p>{% translate "Nous avons reçu vos trois pièces. Notre équipe va vérifier vos informations. Vous recevrez une notification et un e-mail dès que votre identité sera validée." %}</p>
+                <h2>{% translate "Documents transmis — analyse en cours" %}</h2>
+                <p>{% translate "Nous avons reçu vos trois documents et les avons transmis à notre équipe pour analyse. Le traitement des résultats prend au minimum 30 minutes. Merci de patienter : vous recevrez une notification et un e-mail dès que l’analyse sera terminée." %}</p>
             </div>
             {% endif %}
             <!-- ── PROGRESSION ── -->
@@ -112,19 +114,23 @@
                         <p class="vf-doc__name">{% translate "Recto — pièce d'identité" %}</p>
                         <p class="vf-doc__hint">{% translate "Photo claire du recto (CNI, passeport, permis)" %}</p>
                         <div class="vf-dropzone" onclick="document.getElementById('file-id_front').click()">
-                            <div class="vf-dropzone__placeholder" id="placeholder-id_front">
+                            <div class="vf-dropzone__placeholder" id="placeholder-id_front"{% if documents_by_type.id_front %} style="display:none"{% endif %}>
                                 <span class="vf-dropzone__ico">↑</span>
                                 <span>{% translate "Cliquez ou glissez un fichier" %}</span>
                                 <span class="vf-dropzone__fmt">{% translate "JPG, PNG · Max 5 Mo" %}</span>
                             </div>
-                            <img class="vf-dropzone__preview" id="preview-id_front" alt="{% translate 'Aperçu recto' %}">
+                            <img class="vf-dropzone__preview{% if documents_by_type.id_front %} show{% endif %}" id="preview-id_front"{% if documents_by_type.id_front %} src="{% url 'accounts:identity_document_file' document_type='id_front' %}"{% endif %} alt="{% translate 'Aperçu recto' %}">
+                        </div>
+                        <div class="vf-upload-progress" id="upload-progress-id_front" hidden aria-live="polite">
+                            <div><span>{% translate "Envoi du fichier" %}</span><span id="upload-percent-id_front">0%</span></div>
+                            <progress id="upload-bar-id_front" max="100" value="0" aria-label="{% translate 'Progression du téléversement du recto' %}">0%</progress>
                         </div>
                         <form method="post" action="{% url 'accounts:upload_document' %}" enctype="multipart/form-data" id="form-id_front" style="display:none">
                             {% csrf_token %}
                             <input type="hidden" name="document_type" value="id_front">
                             <input type="file" name="document_file" id="file-id_front" accept="image/jpeg,image/png,image/gif" required>
                         </form>
-                        <div class="vf-doc__status" id="status-id_front"></div>
+                        <div class="vf-doc__status{% if documents_by_type.id_front %} success{% endif %}" id="status-id_front">{% if documents_by_type.id_front %}{{ documents_by_type.id_front.get_status_display }}{% endif %}</div>
                     </div>
 
                     <!-- Verso -->
@@ -132,19 +138,23 @@
                         <p class="vf-doc__name">{% translate "Verso — pièce d'identité" %}</p>
                         <p class="vf-doc__hint">{% translate "Photo claire du verso de votre document" %}</p>
                         <div class="vf-dropzone" onclick="document.getElementById('file-id_back').click()">
-                            <div class="vf-dropzone__placeholder" id="placeholder-id_back">
+                            <div class="vf-dropzone__placeholder" id="placeholder-id_back"{% if documents_by_type.id_back %} style="display:none"{% endif %}>
                                 <span class="vf-dropzone__ico">↑</span>
                                 <span>{% translate "Cliquez ou glissez un fichier" %}</span>
                                 <span class="vf-dropzone__fmt">{% translate "JPG, PNG · Max 5 Mo" %}</span>
                             </div>
-                            <img class="vf-dropzone__preview" id="preview-id_back" alt="{% translate 'Aperçu verso' %}">
+                            <img class="vf-dropzone__preview{% if documents_by_type.id_back %} show{% endif %}" id="preview-id_back"{% if documents_by_type.id_back %} src="{% url 'accounts:identity_document_file' document_type='id_back' %}"{% endif %} alt="{% translate 'Aperçu verso' %}">
+                        </div>
+                        <div class="vf-upload-progress" id="upload-progress-id_back" hidden aria-live="polite">
+                            <div><span>{% translate "Envoi du fichier" %}</span><span id="upload-percent-id_back">0%</span></div>
+                            <progress id="upload-bar-id_back" max="100" value="0" aria-label="{% translate 'Progression du téléversement du verso' %}">0%</progress>
                         </div>
                         <form method="post" action="{% url 'accounts:upload_document' %}" enctype="multipart/form-data" id="form-id_back" style="display:none">
                             {% csrf_token %}
                             <input type="hidden" name="document_type" value="id_back">
                             <input type="file" name="document_file" id="file-id_back" accept="image/jpeg,image/png,image/gif" required>
                         </form>
-                        <div class="vf-doc__status" id="status-id_back"></div>
+                        <div class="vf-doc__status{% if documents_by_type.id_back %} success{% endif %}" id="status-id_back">{% if documents_by_type.id_back %}{{ documents_by_type.id_back.get_status_display }}{% endif %}</div>
                     </div>
 
                     <!-- Selfie -->
@@ -152,19 +162,23 @@
                         <p class="vf-doc__name">{% translate "Selfie avec pièce d'identité" %}</p>
                         <p class="vf-doc__hint">{% translate "Tenez votre pièce à côté de votre visage" %}</p>
                         <div class="vf-dropzone" onclick="document.getElementById('file-selfie').click()">
-                            <div class="vf-dropzone__placeholder" id="placeholder-selfie">
+                            <div class="vf-dropzone__placeholder" id="placeholder-selfie"{% if documents_by_type.selfie %} style="display:none"{% endif %}>
                                 <span class="vf-dropzone__ico">↑</span>
                                 <span>{% translate "Cliquez ou glissez un fichier" %}</span>
                                 <span class="vf-dropzone__fmt">{% translate "JPG, PNG · Max 5 Mo" %}</span>
                             </div>
-                            <img class="vf-dropzone__preview" id="preview-selfie" alt="{% translate 'Aperçu selfie' %}">
+                            <img class="vf-dropzone__preview{% if documents_by_type.selfie %} show{% endif %}" id="preview-selfie"{% if documents_by_type.selfie %} src="{% url 'accounts:identity_document_file' document_type='selfie' %}"{% endif %} alt="{% translate 'Aperçu selfie' %}">
+                        </div>
+                        <div class="vf-upload-progress" id="upload-progress-selfie" hidden aria-live="polite">
+                            <div><span>{% translate "Envoi du fichier" %}</span><span id="upload-percent-selfie">0%</span></div>
+                            <progress id="upload-bar-selfie" max="100" value="0" aria-label="{% translate 'Progression du téléversement du selfie' %}">0%</progress>
                         </div>
                         <form method="post" action="{% url 'accounts:upload_document' %}" enctype="multipart/form-data" id="form-selfie" style="display:none">
                             {% csrf_token %}
                             <input type="hidden" name="document_type" value="selfie">
                             <input type="file" name="document_file" id="file-selfie" accept="image/jpeg,image/png,image/gif" required>
                         </form>
-                        <div class="vf-doc__status" id="status-selfie"></div>
+                        <div class="vf-doc__status{% if documents_by_type.selfie %} success{% endif %}" id="status-selfie">{% if documents_by_type.selfie %}{{ documents_by_type.selfie.get_status_display }}{% endif %}</div>
                     </div>
 
                 </div>
@@ -474,6 +488,10 @@
     object-fit: cover;
 }
 .vf-dropzone__preview.show { display: block; }
+.vf-upload-progress { display: flex; flex-direction: column; gap: 6px; font-size: .72rem; color: var(--vf-muted); }
+.vf-upload-progress[hidden] { display: none; }
+.vf-upload-progress > div { display: flex; justify-content: space-between; gap: 8px; }
+.vf-upload-progress progress { width: 100%; height: 8px; accent-color: var(--ci-green); }
 
 /* Upload status */
 .vf-doc__status {
@@ -540,8 +558,14 @@
 <script>
 const documentTypes = ['id_front', 'id_back', 'selfie'];
 const storedDocumentStatuses = JSON.parse(document.getElementById('document-statuses').textContent);
+const uploadingDocuments = new Set();
 
 documentTypes.forEach(docType => {
+    const storedDocument = document.getElementById(`preview-${docType}`);
+    if (storedDocument && storedDocument.src) {
+        document.getElementById(`card-${docType}`).classList.add('completed');
+    }
+
     const fileInput = document.getElementById(`file-${docType}`);
     if (fileInput) fileInput.addEventListener('change', handleFileSelect);
 
@@ -564,7 +588,7 @@ documentTypes.forEach(docType => {
 function handleFileSelect(e) {
     const file = e.target.files[0];
     const docType = e.target.id.replace('file-', '');
-    if (!file) return;
+    if (!file || uploadingDocuments.has(docType)) return;
 
     if (file.size > 5 * 1024 * 1024) {
         showStatus(docType, 'error', '{{ error_file_too_large|escapejs }}');
@@ -589,7 +613,52 @@ function handleFileSelect(e) {
     reader.readAsDataURL(file);
 
     showStatus(docType, 'uploading', '{{ upload_in_progress|escapejs }}');
-    setTimeout(() => document.getElementById(`form-${docType}`).submit(), 800);
+    uploadDocument(docType);
+}
+
+function uploadDocument(docType) {
+    const form = document.getElementById(`form-${docType}`);
+    const progress = document.getElementById(`upload-progress-${docType}`);
+    const progressBar = document.getElementById(`upload-bar-${docType}`);
+    const progressLabel = document.getElementById(`upload-percent-${docType}`);
+    const xhr = new XMLHttpRequest();
+
+    uploadingDocuments.add(docType);
+    progress.hidden = false;
+    xhr.open('POST', form.action);
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    xhr.upload.addEventListener('progress', event => {
+        if (!event.lengthComputable) return;
+        const percent = Math.round((event.loaded / event.total) * 100);
+        progressBar.value = percent;
+        progressLabel.textContent = `${percent}%`;
+    });
+    xhr.addEventListener('load', () => {
+        let result;
+        try {
+            result = JSON.parse(xhr.responseText);
+        } catch (error) {
+            result = null;
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && result && result.success) {
+            progressBar.value = 100;
+            progressLabel.textContent = '100%';
+            showStatus(docType, 'success', result.message || '{{ upload_received|escapejs }}');
+            if (result.redirect_url) {
+                window.location.assign(result.redirect_url);
+                return;
+            }
+            window.location.reload();
+            return;
+        }
+        uploadingDocuments.delete(docType);
+        showStatus(docType, 'error', result && result.message ? result.message : '{{ upload_failed|escapejs }}');
+    });
+    xhr.addEventListener('error', () => {
+        uploadingDocuments.delete(docType);
+        showStatus(docType, 'error', '{{ upload_failed|escapejs }}');
+    });
+    xhr.send(new FormData(form));
 }
 
 function showStatus(docType, type, message) {

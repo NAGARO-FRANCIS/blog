@@ -26,7 +26,7 @@ from .models import Profile, DocumentVerification, VerificationLog, ProfileVerif
 from .forms import SignUpForm, ProfessionalSignUpForm, AccountTypeForm, ProfileEditForm, IndividuRoleForm
 from django.contrib import messages
 import logging
-from django.http import HttpResponseRedirect
+from django.http import FileResponse, Http404, HttpResponseRedirect, JsonResponse
 from .notification_service import notify_admins_of_registration, safe_send_mail
 
 logger = logging.getLogger(__name__)
@@ -583,6 +583,7 @@ def verification_docs(request):
     profile = request.user.profile
     required_document_types = {'id_front', 'id_back', 'selfie'}
     documents = profile.documents.filter(document_type__in=required_document_types)
+    documents_by_type = {document.document_type: document for document in documents}
     document_statuses = {
         document.document_type: document.status
         for document in documents
@@ -594,6 +595,7 @@ def verification_docs(request):
     context = {
         'profile': profile,
         'documents': documents,
+        'documents_by_type': documents_by_type,
         'document_statuses': document_statuses,
         'all_required_documents_uploaded': all_required_documents_uploaded,
         'has_rejected_identity_document': 'rejected' in document_statuses.values(),
@@ -607,6 +609,55 @@ def verification_docs(request):
 
 
 @login_required
+@login_required
+def verification_pending(request):
+    """Show the submission confirmation once all required identity documents exist."""
+    profile = request.user.profile
+    has_rejected_document = profile.documents.filter(
+        document_type__in=('id_front', 'id_back', 'selfie'),
+        status='rejected',
+    ).exists()
+
+    if profile.verification_status == 'verified':
+        return redirect('accounts:profil')
+    if not profile.has_required_identity_documents or has_rejected_document:
+        return redirect('accounts:verification_docs')
+
+    return render(request, 'accounts/verification_pending.html', {'profile': profile})
+
+
+@login_required
+def identity_document_file(request, document_type):
+    """Serve a user's own identity image without exposing private media URLs."""
+    document = get_object_or_404(
+        DocumentVerification,
+        profile=request.user.profile,
+        document_type=document_type,
+        document_type__in=('id_front', 'id_back', 'selfie'),
+    )
+    file_handle = document.document_file.open('rb')
+    try:
+        with Image.open(file_handle) as image:
+            content_type = {
+                'JPEG': 'image/jpeg',
+                'PNG': 'image/png',
+                'GIF': 'image/gif',
+            }.get(image.format)
+    except (Image.DecompressionBombError, OSError, UnidentifiedImageError) as error:
+        file_handle.close()
+        raise Http404('Fichier de vérification illisible.') from error
+
+    if not content_type:
+        file_handle.close()
+        raise Http404('Format de document non pris en charge.')
+
+    file_handle.seek(0)
+    response = FileResponse(file_handle, content_type=content_type)
+    response['X-Content-Type-Options'] = 'nosniff'
+    response['Cache-Control'] = 'private, no-store'
+    return response
+
+
 def verify_profile(request, user_id):
     """Permet à un utilisateur de vérifier un autre profil."""
     target_user = User.objects.filter(pk=user_id).first()
@@ -630,34 +681,47 @@ def upload_document(request):
     """Upload un document pour vérification manuelle par un administrateur."""
     if request.method != 'POST':
         return redirect('accounts:verification_docs')
+
+    is_ajax_request = request.headers.get('x-requested-with') == 'XMLHttpRequest'
+
+    def upload_response(message, success=False, status=400, redirect_url=None):
+        if is_ajax_request:
+            response_data = {'success': success, 'message': str(message)}
+            if redirect_url:
+                response_data['redirect_url'] = redirect_url
+            return JsonResponse(response_data, status=200 if success else status)
+        if success:
+            messages.success(request, message)
+        else:
+            messages.error(request, message)
+        return redirect(redirect_url or 'accounts:verification_docs')
     
     profile = request.user.profile
     document_type = request.POST.get('document_type')
     document_file = request.FILES.get('document_file')
     
     if not document_type or not document_file:
-        messages.error(request, _('Choisissez un type de document et un fichier.'))
-        return redirect('accounts:verification_docs')
+        return upload_response(_('Choisissez un type de document et un fichier.'))
 
     allowed_document_types = {choice[0] for choice in DocumentVerification.DOCUMENT_TYPE_CHOICES}
     if document_type not in allowed_document_types:
-        messages.error(request, _('Type de document non valide.'))
-        return redirect('accounts:verification_docs')
+        return upload_response(_('Type de document non valide.'))
     
     if document_file.size > 5 * 1024 * 1024:
-        messages.error(request, _('Le fichier dépasse la taille maximale de 5 Mo.'))
-        return redirect('accounts:verification_docs')
+        return upload_response(_('Le fichier dépasse la taille maximale de 5 Mo.'))
 
     try:
         with warnings.catch_warnings():
             warnings.simplefilter('error', Image.DecompressionBombWarning)
             with Image.open(document_file) as uploaded_image:
                 if uploaded_image.format not in {'JPEG', 'PNG', 'GIF'}:
-                    messages.error(request, _('Format de fichier invalide. Utilisez une image JPG, PNG ou GIF.'))
-                    return redirect('accounts:verification_docs')
+                    return upload_response(
+                        _('Format de fichier invalide. Utilisez une image JPG, PNG ou GIF.')
+                    )
                 if uploaded_image.width * uploaded_image.height > 25_000_000:
-                    messages.error(request, _('Les dimensions de l’image dépassent la limite autorisée.'))
-                    return redirect('accounts:verification_docs')
+                    return upload_response(
+                        _('Les dimensions de l’image dépassent la limite autorisée.')
+                    )
                 uploaded_image.verify()
     except (
         UnidentifiedImageError,
@@ -667,27 +731,30 @@ def upload_document(request):
         Image.DecompressionBombError,
         Image.DecompressionBombWarning,
     ):
-        messages.error(request, _('Le fichier envoyé n’est pas une image valide.'))
-        return redirect('accounts:verification_docs')
+        return upload_response(_('Le fichier envoyé n’est pas une image valide.'))
 
     document_file.seek(0)
     # Calculer le hash du fichier
     file_hash = get_file_hash(document_file)
     
-    # Vérifier si ce hash existe déjà (détection de fraude)
-    if DocumentVerification.objects.filter(file_hash=file_hash).exists():
+    # Autoriser le remplacement d'une pièce par son propre propriétaire.
+    # La détection de réutilisation ne doit considérer que les autres comptes.
+    duplicate_submission = (
+        DocumentVerification.objects
+        .filter(file_hash=file_hash)
+        .exclude(profile=profile)
+        .first()
+    )
+    if duplicate_submission:
         VerificationLog.objects.create(
             profile=profile,
             action='document_uploaded',
-            details=f"Tentative d'upload d'un document dupliqué ou frauduleux - Type: {document_type}",
+            details=(
+                f"Fichier potentiellement réutilisé - Type: {document_type}; "
+                f"profil initial: {duplicate_submission.profile_id}"
+            ),
             ip_address=get_client_ip(request)
         )
-        profile.verification_status = 'flagged'
-        profile.verified = False
-        profile.verification_date = None
-        profile.save(update_fields=['verification_status', 'verified', 'verification_date'])
-        messages.error(request, _('Ce fichier a déjà été soumis et doit être vérifié par notre équipe.'))
-        return redirect('accounts:verification_docs')
     
     # Créer ou mettre à jour le document
     doc, created = DocumentVerification.objects.get_or_create(
@@ -719,16 +786,19 @@ def upload_document(request):
         details=f"Document téléchargé, en attente de vérification manuelle - Type: {document_type}",
         ip_address=get_client_ip(request)
     )
-    messages.success(
-        request,
+    return upload_response(
         _(
-            'Votre dossier est complet. Notre équipe va vérifier vos trois pièces et vous notifiera '
-            'dès que votre identité sera validée.'
+            'Vos trois documents sont transmis pour analyse. Vous recevrez une notification dès que les résultats seront disponibles.'
             if profile.has_required_identity_documents
             else 'Document reçu. Continuez à déposer les pièces manquantes; la vérification commencera lorsque le dossier sera complet.'
         ),
+        success=True,
+        redirect_url=(
+            reverse('accounts:verification_pending')
+            if profile.has_required_identity_documents
+            else reverse('accounts:verification_docs')
+        ),
     )
-    return redirect('accounts:verification_docs')
 
 
 @login_required

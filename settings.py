@@ -177,6 +177,16 @@ SERVER_EMAIL = DEFAULT_FROM_EMAIL
 ACCOUNT_ACTIVATION_DAYS = 7
 
 # ---------------------------------------------------------------------------
+# SasPay
+# ---------------------------------------------------------------------------
+SASPAY_API_KEY = os.getenv('SASPAY_API_KEY', '').strip()
+SASPAY_API_BASE_URL = os.getenv(
+    'SASPAY_API_BASE_URL',
+    'https://api.saspay.me/api/v1',
+).strip().rstrip('/')
+APP_URL = os.getenv('APP_URL', '').strip().rstrip('/')
+
+# ---------------------------------------------------------------------------
 # Sécurité production (HTTPS uniquement quand DEBUG=False)
 # ---------------------------------------------------------------------------
 if not DEBUG:

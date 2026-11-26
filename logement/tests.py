@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from unittest import mock
 from urllib.parse import urlencode
 
 from django.contrib.auth.models import User
@@ -329,6 +330,147 @@ class PaymentViewTests(TestCase):
         )
 
         self.assertRedirects(response, reverse('accounts:login'))
+
+
+class SasPayIntegrationTests(TestCase):
+    def setUp(self):
+        self.customer = User.objects.create_user(
+            username='saspay_customer',
+            email='customer@example.com',
+            password='StrongPassword123!',
+        )
+        owner = User.objects.create_user(
+            username='saspay_owner',
+            password='StrongPassword123!',
+        )
+        logement = Logement.objects.create(
+            titre='Appartement SasPay',
+            description='Description test',
+            ville='Abidjan',
+            account_type='individu',
+            prix_par_nuit=10000,
+            proprietaire=owner,
+        )
+        self.reservation = Reservation.objects.create(
+            logement=logement,
+            client_user=self.customer,
+            client_nom='Client Test',
+            client_email=self.customer.email,
+            client_telephone='+2250700000000',
+            date_arrivee=date(2026, 12, 10),
+            date_depart=date(2026, 12, 12),
+            nombre_personnes=1,
+            nombre_chambres=1,
+            prix_par_nuit=10000,
+            nombre_nuits=2,
+            prix_total=20000,
+            montant_final=21500,
+        )
+        self.client.force_login(self.customer)
+
+    @override_settings(
+        SASPAY_API_KEY='sk_test_example',
+        SASPAY_API_BASE_URL='https://sandbox-api.saspay.me/api/v1',
+        APP_URL='https://ivoire.example',
+    )
+    @mock.patch('logement.saspay_paiement._request')
+    def test_saspay_starts_hosted_checkout_with_decimal_amount(self, api_request):
+        session_id = 'e3e1b06a-c29c-4f75-91bc-5f829b88813c'
+        checkout_url = 'https://checkout.saspay.me/session/example'
+        api_request.return_value = {
+            'id': session_id,
+            'checkout_url': checkout_url,
+        }
+
+        response = self.client.post(
+            reverse('logement:paiement', args=[self.reservation.pk]),
+            {'payment_method': 'saspay'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['redirect_url'], checkout_url)
+        payload = api_request.call_args.args[2]
+        self.assertEqual(payload['amount'], '21500.00')
+        self.assertEqual(payload['currency'], 'XOF')
+        self.assertEqual(
+            payload['return_url'],
+            f'https://ivoire.example{reverse("logement:saspay_retour", args=[self.reservation.pk])}',
+        )
+        paiement = Paiement.objects.get(reservation=self.reservation)
+        self.assertEqual(paiement.methode, 'saspay')
+        self.assertEqual(paiement.saspay_checkout_session_id, session_id)
+        self.assertEqual(paiement.saspay_checkout_url, checkout_url)
+        self.assertEqual(paiement.statut, 'pending')
+
+        retry_response = self.client.post(
+            reverse('logement:paiement', args=[self.reservation.pk]),
+            {'payment_method': 'saspay'},
+        )
+        self.assertEqual(retry_response.status_code, 200)
+        self.assertEqual(retry_response.json()['redirect_url'], checkout_url)
+        api_request.assert_called_once()
+
+    @mock.patch(
+        'logement.saspay_paiement._request',
+        return_value={
+            'id': 'e3e1b06a-c29c-4f75-91bc-5f829b88813c',
+            'status': 'PAID',
+            'transaction_status': 'SUCCESS',
+        },
+    )
+    def test_return_confirms_only_after_saspay_reports_success(self, api_request):
+        paiement = Paiement.objects.create(
+            reservation=self.reservation,
+            montant=self.reservation.montant_final,
+            methode='saspay',
+            statut='pending',
+            saspay_checkout_session_id='e3e1b06a-c29c-4f75-91bc-5f829b88813c',
+            saspay_checkout_url='https://checkout.saspay.me/session/example',
+        )
+
+        response = self.client.get(
+            reverse('logement:saspay_retour', args=[self.reservation.pk])
+        )
+
+        self.assertRedirects(
+            response,
+            reverse('logement:confirmation_reservation', args=[self.reservation.pk]),
+        )
+        api_request.assert_called_once_with(
+            'GET',
+            f'/checkout-sessions/{paiement.saspay_checkout_session_id}/status/',
+        )
+        paiement.refresh_from_db()
+        self.reservation.refresh_from_db()
+        self.assertEqual(paiement.statut, 'completed')
+        self.assertTrue(self.reservation.paye)
+        self.assertEqual(self.reservation.statut, 'confirmed')
+
+    @mock.patch(
+        'logement.saspay_paiement._request',
+        return_value={
+            'id': 'e3e1b06a-c29c-4f75-91bc-5f829b88813c',
+            'status': 'PENDING',
+            'transaction_status': 'PENDING',
+        },
+    )
+    def test_pending_saspay_status_does_not_confirm_reservation(self, api_request):
+        paiement = Paiement.objects.create(
+            reservation=self.reservation,
+            montant=self.reservation.montant_final,
+            methode='saspay',
+            statut='pending',
+            saspay_checkout_session_id='e3e1b06a-c29c-4f75-91bc-5f829b88813c',
+            saspay_checkout_url='https://checkout.saspay.me/session/example',
+        )
+
+        self.client.get(reverse('logement:saspay_retour', args=[self.reservation.pk]))
+
+        paiement.refresh_from_db()
+        self.reservation.refresh_from_db()
+        self.assertEqual(paiement.statut, 'pending')
+        self.assertFalse(self.reservation.paye)
+        self.assertEqual(self.reservation.statut, 'pending')
 
 
 class ReservationSecurityTests(TestCase):

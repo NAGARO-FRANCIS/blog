@@ -707,6 +707,7 @@ class Paiement(models.Model):
         ('mouv', _('🟠 MOUV (ancien)')),
         ('orange', _('🟠 Orange Money (ancien)')),
         ('wave', _('🔵 Wave (ancien)')),
+        ('saspay', _('💳 SasPay (Mobile Money et carte)')),
         ('stripe', _('💳 Carte bancaire (Stripe)')),
         ('virement', _('🏦 Virement bancaire')),
         ('cash', _('💵 Paiement sur place')),
@@ -766,6 +767,20 @@ class Paiement(models.Model):
         null=True,
         blank=True,
         help_text='Identifiant unique envoyé à CinetPay pour cette transaction'
+    )
+
+    # Références SasPay
+    saspay_checkout_session_id = models.CharField(
+        max_length=255,
+        unique=True,
+        null=True,
+        blank=True,
+        help_text='Identifiant de la session checkout SasPay',
+    )
+    saspay_checkout_url = models.URLField(
+        max_length=2048,
+        blank=True,
+        help_text='URL de la session checkout hébergée par SasPay',
     )
     
     # Détails
