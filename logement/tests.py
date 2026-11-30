@@ -18,6 +18,7 @@ from .forms import (
 from accounts.models import DocumentVerification, Notification, ProfessionalProfile
 from .models import (
     AvisLogement,
+    DisponibiliteCalendrier,
     EmployeEtablissement,
     Etablissement,
     InvitationEmployeEtablissement,
@@ -535,6 +536,117 @@ class ReservationSecurityTests(TestCase):
             )
         return user
 
+    def test_booking_rejects_overlapping_dates_and_nonpositive_room_counts(self):
+        owner = User.objects.create_user(
+            username='owner_full_calendar',
+            password='StrongPassword123!',
+        )
+        logement = Logement.objects.create(
+            titre='Hôtel déjà réservé',
+            description='Description test',
+            ville='Abidjan',
+            account_type='hotel',
+            prix_par_nuit=10000,
+            proprietaire=owner,
+        )
+        arrival = timezone.localdate() + timedelta(days=2)
+        departure = arrival + timedelta(days=2)
+        Reservation.objects.create(
+            logement=logement,
+            client_nom='Premier client',
+            client_email='first@example.com',
+            client_telephone='+2250700000000',
+            date_arrivee=arrival,
+            date_depart=departure,
+            nombre_personnes=1,
+            nombre_chambres=1,
+            prix_par_nuit=10000,
+        )
+
+        response = self.client.post(
+            reverse('logement:reserver_logement', args=[logement.id]),
+            {
+                'date_arrivee': arrival.isoformat(),
+                'date_depart': departure.isoformat(),
+                'nombre_personnes': 1,
+                'nombre_chambres': 1,
+                'client_nom': 'Deuxième client',
+                'client_email': 'second@example.com',
+                'client_telephone': '+2250700000001',
+                'remarques': '',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Reservation.objects.filter(logement=logement).count(), 1)
+        self.assertTrue(response.context['form'].non_field_errors())
+
+        invalid_counts = ReservationForm(
+            data={
+                'date_arrivee': (timezone.localdate() + timedelta(days=3)).isoformat(),
+                'date_depart': (timezone.localdate() + timedelta(days=4)).isoformat(),
+                'nombre_personnes': 0,
+                'nombre_chambres': 0,
+                'client_nom': 'Client invalide',
+                'client_email': 'invalid@example.com',
+                'client_telephone': '+2250700000002',
+            },
+            logement=logement,
+        )
+        self.assertFalse(invalid_counts.is_valid())
+        self.assertIn('nombre_personnes', invalid_counts.errors)
+        self.assertIn('nombre_chambres', invalid_counts.errors)
+
+    def test_booking_uses_seasonal_rates_and_keeps_the_confirmed_total(self):
+        owner = User.objects.create_user(
+            username='owner_seasonal_rate',
+            password='StrongPassword123!',
+        )
+        logement = Logement.objects.create(
+            titre='Hôtel tarif saisonnier',
+            description='Description test',
+            ville='Abidjan',
+            account_type='hotel',
+            prix_par_nuit=10000,
+            proprietaire=owner,
+        )
+        arrival = timezone.localdate() + timedelta(days=2)
+        departure = arrival + timedelta(days=2)
+        DisponibiliteCalendrier.objects.create(
+            logement=logement,
+            date=arrival,
+            prix_special=15000,
+        )
+        DisponibiliteCalendrier.objects.create(
+            logement=logement,
+            date=arrival + timedelta(days=1),
+            prix_special=20000,
+        )
+
+        response = self.client.post(
+            reverse('logement:reserver_logement', args=[logement.id]),
+            {
+                'date_arrivee': arrival.isoformat(),
+                'date_depart': departure.isoformat(),
+                'nombre_personnes': 1,
+                'nombre_chambres': 1,
+                'client_nom': 'Client saisonnier',
+                'client_email': 'seasonal@example.com',
+                'client_telephone': '+2250700000000',
+                'remarques': '',
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        reservation = Reservation.objects.get(logement=logement)
+        self.assertEqual(reservation.prix_total, 35000)
+        self.assertEqual(reservation.montant_final, 35000)
+        DisponibiliteCalendrier.objects.filter(logement=logement).update(prix_special=99999)
+        reservation.statut = 'completed'
+        reservation.save()
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.prix_total, 35000)
+
     def test_booking_page_explains_remote_reservation_and_payment_on_arrival(self):
         owner = User.objects.create_user(
             username='owner_remote_booking',
@@ -629,8 +741,8 @@ class ReservationSecurityTests(TestCase):
                 response = self.client.post(
                     reverse('logement:reserver_logement', args=[logement.id]),
                     {
-                        'date_arrivee': '2026-12-10',
-                        'date_depart': '2026-12-12',
+                        'date_arrivee': (timezone.localdate() + timedelta(days=2)).isoformat(),
+                        'date_depart': (timezone.localdate() + timedelta(days=4)).isoformat(),
                         'nombre_personnes': 1,
                         'nombre_chambres': 1,
                         'client_nom': 'Client Test',
@@ -726,8 +838,8 @@ class ReservationSecurityTests(TestCase):
             reverse('logement:reserver_logement', args=[logement_depart.id]),
             {
                 'categorie_logement': logement_choisi.id,
-                'date_arrivee': '2026-10-10',
-                'date_depart': '2026-10-12',
+                'date_arrivee': (timezone.localdate() + timedelta(days=2)).isoformat(),
+                'date_depart': (timezone.localdate() + timedelta(days=4)).isoformat(),
                 'nombre_personnes': 2,
                 'nombre_chambres': 1,
                 'client_nom': 'Client catégorie',
@@ -773,8 +885,8 @@ class ReservationSecurityTests(TestCase):
         response = self.client.post(
             reverse('logement:reserver_logement', args=[logement.id]),
             {
-                'date_arrivee': '2026-11-10',
-                'date_depart': '2026-11-12',
+                'date_arrivee': (timezone.localdate() + timedelta(days=2)).isoformat(),
+                'date_depart': (timezone.localdate() + timedelta(days=4)).isoformat(),
                 'nombre_personnes': 1,
                 'nombre_chambres': 1,
                 'client_nom': 'Client hôtel',
@@ -876,8 +988,8 @@ class ReservationSecurityTests(TestCase):
         response = self.client.post(
             reverse('logement:reserver_logement', args=[logement.id]),
             {
-                'date_arrivee': '2026-10-10',
-                'date_depart': '2026-10-11',
+                'date_arrivee': (timezone.localdate() + timedelta(days=2)).isoformat(),
+                'date_depart': (timezone.localdate() + timedelta(days=3)).isoformat(),
                 'nombre_personnes': 1,
                 'nombre_chambres': 1,
                 'client_nom': 'Client résidence',
@@ -923,8 +1035,8 @@ class ReservationSecurityTests(TestCase):
             reverse('logement:reserver_logement', args=[logement_depart.id]),
             {
                 'categorie_logement': logement_choisi.id,
-                'date_arrivee': '2026-11-01',
-                'date_depart': '2026-11-03',
+                'date_arrivee': (timezone.localdate() + timedelta(days=2)).isoformat(),
+                'date_depart': (timezone.localdate() + timedelta(days=4)).isoformat(),
                 'nombre_personnes': 2,
                 'nombre_chambres': 1,
                 'client_nom': 'Client résidence mensuelle',
@@ -956,8 +1068,8 @@ class ReservationSecurityTests(TestCase):
         response = self.client.post(
             reverse('logement:reserver_logement', args=[logement.id]),
             {
-                'date_arrivee': '2026-10-10',
-                'date_depart': '2026-10-12',
+                'date_arrivee': (timezone.localdate() + timedelta(days=2)).isoformat(),
+                'date_depart': (timezone.localdate() + timedelta(days=4)).isoformat(),
                 'nombre_personnes': 1,
                 'nombre_chambres': 1,
                 'client_nom': 'Client Legacy',
@@ -990,8 +1102,8 @@ class ReservationSecurityTests(TestCase):
         response = self.client.post(
             reverse('logement:reserver_logement', args=[logement.id]),
             {
-                'date_arrivee': '2026-10-10',
-                'date_depart': '2026-10-12',
+                'date_arrivee': (timezone.localdate() + timedelta(days=2)).isoformat(),
+                'date_depart': (timezone.localdate() + timedelta(days=4)).isoformat(),
                 'nombre_personnes': 2,
                 'nombre_chambres': 1,
                 'client_nom': 'Owner Test',
@@ -1017,8 +1129,8 @@ class ReservationSecurityTests(TestCase):
         )
         url = reverse('logement:reserver_logement', args=[logement.id])
         reservation_data = {
-            'date_arrivee': '2026-10-10',
-            'date_depart': '2026-10-12',
+            'date_arrivee': (timezone.localdate() + timedelta(days=2)).isoformat(),
+            'date_depart': (timezone.localdate() + timedelta(days=4)).isoformat(),
             'nombre_personnes': 1,
             'nombre_chambres': 1,
             'client_nom': 'Client Test',
@@ -1469,6 +1581,35 @@ class ReservationCalendarTests(TestCase):
         self.assertEqual(days[10]['label'], 'En séjour')
         self.assertContains(response, 'Client En Séjour')
 
+    def test_proprietaire_peut_definir_un_tarif_saisonnier_sur_une_periode(self):
+        response = self.client.post(
+            reverse('logement:calendrier_reservations'),
+            {
+                'action': 'seasonal_price',
+                'logement': self.logement.pk,
+                'date_debut': '2026-10-10',
+                'date_fin': '2026-10-12',
+                'prix_special': '25000.00',
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            f"{reverse('logement:calendrier_reservations')}?year=2026&month=10&logement={self.logement.pk}",
+        )
+        self.assertEqual(
+            DisponibiliteCalendrier.objects.filter(logement=self.logement).count(),
+            3,
+        )
+        response = self.client.get(
+            reverse('logement:calendrier_reservations'),
+            {'year': 2026, 'month': 10, 'logement': self.logement.pk},
+        )
+        days = {day['number']: day for day in response.context['days'] if day}
+        self.assertEqual(days[10]['special_price'], 25000)
+        self.assertEqual(days[12]['special_price'], 25000)
+        self.assertContains(response, 'Tarif saisonnier')
+
 
 @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
 class EtablissementStaffAccessTests(TestCase):
@@ -1864,8 +2005,47 @@ class AvisLogementTests(TestCase):
 
         self.assertFalse(AvisLogement.objects.exists())
 
+    def test_un_sejour_ne_peut_pas_recevoir_deux_avis_du_meme_client(self):
+        self.make_reservation()
+        self.client.login(username='client_reviews', password='StrongPassword123!')
+        url = reverse('logement:ajouter_avis', args=[self.logement.id])
+        review_data = {
+            'note_logement': 5,
+            'note_proprietaire': 4,
+            'commentaire': 'Excellent séjour.',
+        }
+
+        self.client.post(url, review_data)
+        self.client.post(url, review_data)
+
+        self.assertEqual(AvisLogement.objects.count(), 1)
+
 
 class RechercheLogementTests(TestCase):
+    def test_accueil_affiche_une_carte_pour_les_logements_geolocalises(self):
+        logement = Logement.objects.create(
+            titre='Logement géolocalisé',
+            description='Description test',
+            ville='Abidjan',
+            account_type='individu',
+            latitude='5.336400',
+            longitude='-4.026700',
+        )
+
+        response = self.client.get(reverse('logement:home'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['map_items'], [{
+            'id': logement.id,
+            'title': 'Logement géolocalisé',
+            'lat': 5.3364,
+            'lng': -4.0267,
+            'url': f'/logement/{logement.id}/',
+        }])
+        self.assertContains(response, 'listing-map')
+        self.assertContains(response, 'map-items-data')
+        self.assertContains(response, 'leaflet@1.9.4/dist/leaflet.js')
+
     def test_accueil_ne_charge_que_les_annonces_de_la_page_demandee(self):
         for index in range(13):
             Logement.objects.create(

@@ -2,8 +2,10 @@ from django import forms
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db.models import Q
 from django.forms import inlineformset_factory, modelformset_factory
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from accounts.models import Profile
 from .models import (
@@ -15,7 +17,7 @@ from .models import (
     VideoLogement,
     Reservation,
 )
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 
 class InvitationEmployeEtablissementForm(forms.Form):
@@ -915,12 +917,10 @@ class ReservationForm(LocalizedModelForm):
             'date_arrivee': forms.DateInput(attrs={
                 'type': 'date',
                 'class': 'form-input',
-                'min': (datetime.now() + timedelta(days=1)).strftime('%Y-%m-%d'),
             }),
             'date_depart': forms.DateInput(attrs={
                 'type': 'date',
                 'class': 'form-input',
-                'min': (datetime.now() + timedelta(days=2)).strftime('%Y-%m-%d'),
             }),
             'nombre_personnes': forms.NumberInput(attrs={
                 'class': 'form-input',
@@ -953,10 +953,20 @@ class ReservationForm(LocalizedModelForm):
                 'rows': 4
             }),
         }
-    
+
     def __init__(self, *args, logement=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.logement = logement
+        self.fields['nombre_personnes'].min_value = 1
+        self.fields['nombre_chambres'].min_value = 1
+        self.fields['nombre_personnes'].validators.append(MinValueValidator(1))
+        self.fields['nombre_chambres'].validators.append(MinValueValidator(1))
+        self.fields['nombre_personnes'].widget.attrs['min'] = '1'
+        self.fields['nombre_chambres'].widget.attrs['min'] = '1'
+        today = timezone.localdate()
+        self.fields['date_arrivee'].widget.attrs['min'] = (today + timedelta(days=1)).isoformat()
+        self.fields['date_depart'].widget.attrs['min'] = (today + timedelta(days=2)).isoformat()
+    
         self.category_prices = {}
         self.category_message = ''
 
@@ -1036,8 +1046,26 @@ class ReservationForm(LocalizedModelForm):
                 raise forms.ValidationError(
                     _("La date de départ doit être après la date d'arrivée")
                 )
+
+            if date_arrivee <= timezone.localdate():
+                self.add_error(
+                    'date_arrivee',
+                    _("La date d'arrivée doit être ultérieure à aujourd'hui."),
+                )
             
             if logement_reserve:
+                stay_length = (date_depart - date_arrivee).days
+                minimum_stay = (
+                    logement_reserve.min_sejour or 1
+                    if logement_reserve.account_type == 'hotel'
+                    else logement_reserve.duree_min_bail or 1
+                )
+                if stay_length < minimum_stay:
+                    self.add_error(
+                        'date_depart',
+                        _("La durée du séjour est inférieure à la durée minimale de ce logement."),
+                    )
+
                 requested_units = cleaned_data.get('nombre_chambres') or 1
                 if logement_reserve.available_units_for_period(
                     date_arrivee,
@@ -1066,3 +1094,75 @@ class BlocageCalendrierForm(LocalizedModelForm):
         if cleaned_data.get('date_debut') and cleaned_data.get('date_fin') and cleaned_data['date_fin'] <= cleaned_data['date_debut']:
             raise forms.ValidationError('La date de fin doit être après la date de début.')
         return cleaned_data
+
+
+class TarifSaisonnierForm(forms.Form):
+    logement = forms.ModelChoiceField(
+        queryset=Logement.objects.none(),
+        label=_('Logement'),
+    )
+    date_debut = forms.DateField(
+        label=_('Du'),
+        widget=forms.DateInput(attrs={'type': 'date', 'class': 'form-input'}),
+    )
+    date_fin = forms.DateField(
+        label=_('Au'),
+        widget=forms.DateInput(attrs={'type': 'date', 'class': 'form-input'}),
+    )
+    prix_special = forms.DecimalField(
+        label=_('Tarif spécial par nuit (FCFA)'),
+        min_value=0.01,
+        max_digits=10,
+        decimal_places=2,
+        widget=forms.NumberInput(attrs={
+            'class': 'form-input',
+            'min': '0.01',
+            'step': '0.01',
+        }),
+    )
+
+    def __init__(self, *args, logements=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if logements is not None:
+            self.fields['logement'].queryset = logements
+
+    def clean(self):
+        cleaned_data = super().clean()
+        start = cleaned_data.get('date_debut')
+        end = cleaned_data.get('date_fin')
+        if start and end:
+            if end < start:
+                raise forms.ValidationError(_('La date de fin doit être le même jour ou après la date de début.'))
+            if (end - start).days >= 366:
+                raise forms.ValidationError(_('Une période tarifaire ne peut pas dépasser 366 jours.'))
+        return cleaned_data
+
+
+class AvisLogementForm(forms.Form):
+    reservation = forms.ModelChoiceField(
+        queryset=Reservation.objects.none(),
+        required=False,
+        label=_('Séjour terminé'),
+    )
+    note_logement = forms.IntegerField(
+        min_value=1,
+        max_value=5,
+        label=_('Note du logement (1 à 5)'),
+        widget=forms.NumberInput(attrs={'class': 'form-input', 'min': '1', 'max': '5'}),
+    )
+    note_proprietaire = forms.IntegerField(
+        min_value=1,
+        max_value=5,
+        label=_('Note du propriétaire (1 à 5)'),
+        widget=forms.NumberInput(attrs={'class': 'form-input', 'min': '1', 'max': '5'}),
+    )
+    commentaire = forms.CharField(
+        max_length=5000,
+        label=_('Votre avis'),
+        widget=forms.Textarea(attrs={'class': 'form-input', 'rows': 4, 'maxlength': '5000'}),
+    )
+
+    def __init__(self, *args, reservations=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if reservations is not None:
+            self.fields['reservation'].queryset = reservations

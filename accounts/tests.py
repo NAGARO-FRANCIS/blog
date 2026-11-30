@@ -10,8 +10,9 @@ from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.encoding import force_bytes
@@ -29,9 +30,45 @@ from .models import (
     VerificationLog,
 )
 from .notification_service import notify_user
-from .views import get_file_hash
-from .views import send_sms
+from .views import get_file_hash, send_sms
 from logement.models import Etablissement
+
+
+class AccountSecurityMiddlewareTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def tearDown(self):
+        cache.clear()
+
+    @override_settings(ACCOUNT_RATE_LIMITS={'login': (2, 60), 'signup': (2, 60)})
+    def test_login_and_signup_posts_are_rate_limited(self):
+        login_url = reverse('accounts:login')
+        for _ in range(2):
+            self.assertEqual(self.client.post(login_url, {}).status_code, 200)
+
+        limited_login = self.client.post(login_url, {})
+        self.assertEqual(limited_login.status_code, 429)
+        self.assertEqual(limited_login['Retry-After'], '60')
+
+        signup_url = reverse('accounts:inscription')
+        for _ in range(2):
+            self.assertEqual(self.client.post(signup_url, {}).status_code, 200)
+
+        self.assertEqual(self.client.post(signup_url, {}).status_code, 429)
+
+    def test_login_form_is_protected_by_csrf_and_security_headers_are_set(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        response = csrf_client.get(reverse('accounts:login'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(response['Referrer-Policy'], 'strict-origin-when-cross-origin')
+        self.assertEqual(response['Cross-Origin-Opener-Policy'], 'same-origin')
+        self.assertEqual(
+            csrf_client.post(reverse('accounts:login'), {}).status_code,
+            403,
+        )
 
 
 class ProfileEditFormTests(TestCase):
@@ -162,6 +199,34 @@ class PublicLanguageSelectionTests(TestCase):
 
         self.assertRedirects(response, reverse('accounts:login'))
         self.assertEqual(response.cookies['django_language'].value, 'en')
+
+    def test_authenticated_language_preference_is_saved_and_isolated_per_account(self):
+        english_user = User.objects.create_user(
+            username='english_language_user',
+            password='StrongPassword123!',
+        )
+        french_user = User.objects.create_user(
+            username='french_language_user',
+            password='StrongPassword123!',
+        )
+        english_client = Client()
+        english_client.force_login(english_user)
+        language_response = english_client.post(
+            reverse('set_language'),
+            {'language': 'en', 'next': reverse('accounts:login')},
+        )
+
+        self.assertEqual(language_response.cookies['django_language']['max-age'], 0)
+        english_user.profile.refresh_from_db()
+        self.assertEqual(english_user.profile.preferred_language, 'en')
+
+        french_client = Client()
+        french_client.force_login(french_user)
+        english_response = english_client.get(reverse('accounts:login'))
+        french_response = french_client.get(reverse('accounts:login'))
+
+        self.assertEqual(english_response['Content-Language'], 'en')
+        self.assertEqual(french_response['Content-Language'], 'fr')
 
 
 class AccountActivationTests(TestCase):

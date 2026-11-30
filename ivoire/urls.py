@@ -20,9 +20,11 @@ from django.urls import include, path
 from django.conf import settings
 from django.conf.urls.static import static
 from colocation.views import home
+from accounts.views import set_account_language
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('i18n/setlang/', set_account_language, name='set_language'),
     path('i18n/', include('django.conf.urls.i18n')),
     path('', home, name='home'),
     path('logement/', include('logement.urls')),

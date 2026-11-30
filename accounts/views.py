@@ -22,6 +22,7 @@ from django.utils import timezone
 from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 from django.utils.encoding import force_bytes, force_str
 from django.utils.translation import gettext as _
+from django.views.i18n import set_language as django_set_language
 from .models import Profile, DocumentVerification, VerificationLog, ProfileVerification, Subscription
 from .forms import SignUpForm, ProfessionalSignUpForm, AccountTypeForm, ProfileEditForm, IndividuRoleForm
 from django.contrib import messages
@@ -30,6 +31,26 @@ from django.http import FileResponse, Http404, HttpResponseRedirect, JsonRespons
 from .notification_service import notify_admins_of_registration, safe_send_mail
 
 logger = logging.getLogger(__name__)
+
+
+def set_account_language(request):
+    response = django_set_language(request)
+    language = request.POST.get('language')
+    if (
+        request.method == 'POST'
+        and request.user.is_authenticated
+        and language in dict(settings.LANGUAGES)
+    ):
+        profile = Profile.objects.get(user=request.user)
+        profile.preferred_language = language
+        profile.save(update_fields=['preferred_language'])
+        response.delete_cookie(
+            settings.LANGUAGE_COOKIE_NAME,
+            path=settings.LANGUAGE_COOKIE_PATH,
+            domain=settings.LANGUAGE_COOKIE_DOMAIN,
+            samesite=settings.LANGUAGE_COOKIE_SAMESITE,
+        )
+    return response
 
 
 def _professional_dashboard_data(user, account_type):

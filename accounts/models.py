@@ -39,6 +39,11 @@ class Profile(models.Model):
         ('O', _('Autre')),
     ]
 
+    LANGUAGE_CHOICES = [
+        ('fr', 'Français'),
+        ('en', 'English'),
+    ]
+
     PIECE_IDENTITE_CHOICES = [
         ('cni', _('Carte Nationale d\'Identité')),
         ('passport', _('Passeport')),
@@ -55,6 +60,11 @@ class Profile(models.Model):
     ]
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
+    preferred_language = models.CharField(
+        max_length=5,
+        choices=LANGUAGE_CHOICES,
+        default='fr',
+    )
     # Type de compte
     account_type = models.CharField(
         max_length=20,

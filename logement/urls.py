@@ -6,7 +6,7 @@ from .views import (
     mes_reservations, mes_reservations_client, changer_statut_reservation, annuler_reservation,
     calendrier_reservations, mes_paiements, confirmer_paiement_especes, marquer_paiement_rembourse,
     mes_clients, avis_clients, statistiques_professionnel,
-    detail_logement, toggle_favori, mes_favoris, reserver_logement,
+    detail_logement, ajouter_avis, toggle_favori, mes_favoris, reserver_logement,
     paiement_reservation, saspay_retour, confirmation_reservation,
 )
 from .cinetpay_paiement import cinetpay_notify, cinetpay_retour
@@ -50,6 +50,7 @@ urlpatterns = [
     path('favoris/', mes_favoris, name='mes_favoris'),
     
     # Détail, favoris et réservation (routes dynamiques en dernier)
+    path('<int:id>/avis/', ajouter_avis, name='ajouter_avis'),
     path('<int:id>/', detail_logement, name='detail_logement'),
     path('<int:id>/toggle-favori/', toggle_favori, name='toggle_favori'),
     path('<int:id>/reserver/', reserver_logement, name='reserver_logement'),

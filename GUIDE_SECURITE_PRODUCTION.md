@@ -68,47 +68,60 @@ if not DEBUG:
 
 ### 5. **Protection contre les attaques clickjacking**
 ```python
-X_FRAME_OPTIONS = 'DENY'  # L'app ne peut pas être intégrée dans un iframe
+X_FRAME_OPTIONS = 'DENY'
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
+SECURE_CROSS_ORIGIN_OPENER_POLICY = 'same-origin'
 ```
 
----
+Les réponses empêchent également le MIME sniffing et limitent les informations de référent.
 
 ### 6. **Cookies sécurisés**
 ```python
-SESSION_COOKIE_HTTPONLY = True      # JS ne peut pas accéder au cookie de session
-SESSION_COOKIE_SAMESITE = 'Strict'  # Cookie envoyé seulement sur requêtes du même site
-CSRF_COOKIE_HTTPONLY = True         # JS ne peut pas accéder au token CSRF
-CSRF_COOKIE_SAMESITE = 'Strict'     # Même protection CSRF
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_HTTPONLY = False
+CSRF_COOKIE_SAMESITE = 'Lax'
 ```
 
-**Effet:** Prévient le vol de cookies via XSS ou CSRF
+Le cookie de session reste inaccessible au JavaScript. Le cookie CSRF reste lisible par les scripts de l'application qui envoient des requêtes AJAX avec `X-CSRFToken`.
 
 ---
 
 ### 7. **Content Security Policy (CSP)**
 ```python
-SECURE_CONTENT_SECURITY_POLICY = {
-    'default-src': ("'self'",),              # Par défaut, tout vient du site
-    'script-src': ("'self'", "'unsafe-inline'"),  # Scripts de confiance
-    'style-src': ("'self'", "'unsafe-inline'"),   # CSS de confiance
-    'img-src': ("'self'", "data:", "https:"),     # Images HTTPS
-    'frame-ancestors': ("'none'",),          # Pas d'iframe externe
+SECURE_CSP_REPORT_ONLY = {
+    'default-src': [CSP.SELF],
+    'script-src': [CSP.SELF, CSP.UNSAFE_INLINE],
+    'style-src': [CSP.SELF, CSP.UNSAFE_INLINE],
+    'img-src': [CSP.SELF, 'data:', 'https:'],
+    'font-src': [CSP.SELF],
+    'connect-src': [CSP.SELF],
+    'frame-ancestors': [CSP.NONE],
 }
 ```
 
-**Effet:** Protège contre les injections XSS et les attaques diverses
+La politique est actuellement en mode rapport uniquement. Elle n'empêche pas encore le chargement des ressources non conformes; vérifiez les rapports avant de passer à `SECURE_CSP`.
 
 ---
 
 ### 8. **Protection CSRF stricte**
 ```python
-CSRF_TRUSTED_ORIGINS = os.getenv('CSRF_TRUSTED_ORIGINS', '...')
+django.middleware.csrf.CsrfViewMiddleware
 ```
+
+Les formulaires POST doivent inclure `{% csrf_token %}`. Le middleware vérifie aussi les requêtes AJAX utilisant l'en-tête `X-CSRFToken`.
 
 **Déploiement:**
 ```bash
 export CSRF_TRUSTED_ORIGINS="https://example.com,https://www.example.com"
 ```
+
+### 9. **Limitation des tentatives**
+
+Les POST de connexion sont limités à 10 tentatives par IP sur 15 minutes. Les POST d'inscription, toutes étapes confondues, sont limités à 5 tentatives par IP sur une heure. Une réponse HTTP 429 comprend un en-tête `Retry-After`.
+
+Le compteur utilise le cache Django configuré. En production avec plusieurs processus ou serveurs, configurez un cache partagé (par exemple Redis) afin que les limites soient communes à toutes les instances.
 
 ---
 

@@ -192,6 +192,58 @@
                 </section>
             {% endif %}
 
+            <section class="dl-section" aria-labelledby="dl-reviews-title">
+                <h2 class="dl-section__title" id="dl-reviews-title">{% translate "Avis vérifiés" %}</h2>
+                {% if avis %}
+                    <div class="dl-review-list">
+                        {% for item in avis %}
+                            <article class="dl-review">
+                                <div class="dl-review__heading">
+                                    <strong>{{ item.auteur.get_full_name|default:item.auteur.username }}</strong>
+                                    {% if item.note_logement %}<span>{% blocktranslate with note=item.note_logement %}Logement : {{ note }}/5{% endblocktranslate %}</span>{% endif %}
+                                    {% if item.note_proprietaire %}<span>{% blocktranslate with note=item.note_proprietaire %}Propriétaire : {{ note }}/5{% endblocktranslate %}</span>{% endif %}
+                                </div>
+                                <p>{{ item.commentaire|linebreaksbr }}</p>
+                                <small>{% translate "Séjour terminé vérifié" %} · {{ item.created_at|date:"d/m/Y" }}</small>
+                            </article>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <p class="dl-desc">{% translate "Aucun avis publié pour le moment." %}</p>
+                {% endif %}
+
+                {% if user.is_authenticated %}
+                    {% if avis_reservations %}
+                        <form class="dl-review-form" method="post" action="{% url 'logement:ajouter_avis' logement.id %}">
+                            {% csrf_token %}
+                            {% if avis_reservations|length > 1 %}
+                                <label for="{{ avis_form.reservation.id_for_label }}">{{ avis_form.reservation.label }}</label>
+                                {{ avis_form.reservation }}
+                                {% if avis_form.reservation.errors %}<div class="field-errors">{{ avis_form.reservation.errors|join:" " }}</div>{% endif %}
+                            {% else %}
+                                {{ avis_form.reservation.as_hidden }}
+                            {% endif %}
+                            <label for="{{ avis_form.note_logement.id_for_label }}">{{ avis_form.note_logement.label }}</label>
+                            {{ avis_form.note_logement }}
+                            {% if avis_form.note_logement.errors %}<div class="field-errors">{{ avis_form.note_logement.errors|join:" " }}</div>{% endif %}
+                            <label for="{{ avis_form.note_proprietaire.id_for_label }}">{{ avis_form.note_proprietaire.label }}</label>
+                            {{ avis_form.note_proprietaire }}
+                            {% if avis_form.note_proprietaire.errors %}<div class="field-errors">{{ avis_form.note_proprietaire.errors|join:" " }}</div>{% endif %}
+                            <label for="{{ avis_form.commentaire.id_for_label }}">{{ avis_form.commentaire.label }}</label>
+                            {{ avis_form.commentaire }}
+                            {% if avis_form.commentaire.errors %}<div class="field-errors">{{ avis_form.commentaire.errors|join:" " }}</div>{% endif %}
+                            <button class="dl-btn dl-btn--primary" type="submit">{% translate "Publier mon avis" %}</button>
+                        </form>
+                    {% else %}
+                        <p class="dl-desc">{% translate "Vous pourrez publier un avis après un séjour terminé dans ce logement." %}</p>
+                    {% endif %}
+                {% else %}
+                    <p class="dl-desc">
+                        <a href="{% url 'accounts:login' %}?next={% url 'logement:detail_logement' logement.id %}">{% translate "Connectez-vous pour publier un avis après votre séjour." %}</a>
+                    </p>
+                {% endif %}
+            </section>
+
         </div>
 
         <!-- ══════════ COLONNE DROITE ══════════ -->
@@ -448,6 +500,19 @@
 
 .dl-conditions { display: flex; flex-direction: column; gap: 8px; margin-top: 0.75rem; }
 .dl-conditions p { padding-left: 10px; border-left: 3px solid var(--ci-orange); }
+
+.dl-review-list { display: grid; gap: 12px; }
+.dl-review { padding: 1rem; border: 1px solid var(--dl-border); border-radius: 12px; background: var(--dl-surface); }
+.dl-review__heading { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.dl-review__heading span, .dl-review small { color: var(--dl-muted); font-size: 13px; }
+.dl-review p { margin: 0.6rem 0; }
+.dl-review-form { display: grid; gap: 8px; margin-top: 1rem; }
+.dl-review-form label { margin-top: 0.35rem; font-weight: 600; }
+.dl-review-form input, .dl-review-form textarea, .dl-review-form select {
+    width: 100%; padding: 0.65rem 0.8rem; border: 1px solid var(--dl-border);
+    border-radius: 10px; font: inherit;
+}
+.dl-review-form button { margin-top: 0.5rem; }
 
 /* ── 4. Autres chambres de l'établissement ── */
 .dl-related-categories {

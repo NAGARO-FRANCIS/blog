@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal, ROUND_HALF_UP
 import uuid
 
@@ -374,6 +375,23 @@ class Logement(models.Model):
         available_units = self.unites.exclude(id__in=reserved_unit_ids).order_by('id')
         return available_units[unassigned_units:]
 
+    def prix_total_pour_periode(self, start_date, end_date):
+        base_rate = self.prix_reservation_par_nuit or Decimal('0.00')
+        special_rates = dict(
+            self.disponibilites.filter(
+                date__gte=start_date,
+                date__lt=end_date,
+                statut='disponible',
+                prix_special__isnull=False,
+            ).values_list('date', 'prix_special')
+        )
+        total = Decimal('0.00')
+        current_date = start_date
+        while current_date < end_date:
+            total += special_rates.get(current_date, base_rate)
+            current_date += timedelta(days=1)
+        return total
+
 class PhotoLogement(models.Model):
     logement = models.ForeignKey(
         Logement, 
@@ -594,7 +612,8 @@ class Reservation(models.Model):
                 pass  # Si erreur d'accès, laisser passer (sera validé après)
         
         self.nombre_nuits = (self.date_depart - self.date_arrivee).days
-        self.prix_total = self.prix_par_nuit * self.nombre_nuits
+        if self.prix_total is None:
+            self.prix_total = self.prix_par_nuit * self.nombre_nuits
         self.montant_final = self.prix_total + self.frais_service + self.frais_nettoyage_reservation
         super().save(*args, **kwargs)
     

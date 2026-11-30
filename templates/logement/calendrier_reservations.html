@@ -272,6 +272,7 @@
     .day-number { font-weight: 700; color: var(--ci-ink); }
 
     .day-label { display: block; margin-top: 6px; font-size: 12px; font-weight: 600; line-height: 1.25; }
+    .day-price { display: block; margin-top: 4px; color: var(--ci-orange-text); font-size: 12px; font-weight: 700; }
 
     .day-occupancy {
         display: block;
@@ -339,7 +340,7 @@
 
         /* Petits écrans : on garde le numéro et le statut en couleur, le détail est dans l'infobulle */
         .day { min-height: 56px; padding: 5px; border-radius: 8px; }
-        .day-label, .day-occupancy, .day-guests { display: none; }
+        .day-label, .day-price, .day-occupancy, .day-guests { display: none; }
         .day-number { font-size: 14px; }
         .weekday { font-size: 11px; }
     }
@@ -394,6 +395,7 @@
                 <h2>{% translate "Bloquer une période" %}</h2>
                 <form method="post">
                     {% csrf_token %}
+                    <input type="hidden" name="action" value="block">
                     {{ blocage_form.logement.as_hidden }}
 
                     <label for="{{ blocage_form.date_debut.id_for_label }}">{% translate "Du" %}</label>
@@ -411,6 +413,34 @@
                     {% if blocage_form.non_field_errors %}<div class="field-errors" role="alert">{{ blocage_form.non_field_errors|join:" " }}</div>{% endif %}
 
                     <button type="submit">{% translate "Bloquer les dates" %}</button>
+                </form>
+
+                <hr class="panel-divider">
+
+                <h2>{% translate "Tarif saisonnier" %}</h2>
+                <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="seasonal_price">
+
+                    <label for="{{ tarif_form.logement.id_for_label }}">{{ tarif_form.logement.label }}</label>
+                    {{ tarif_form.logement }}
+                    {% if tarif_form.logement.errors %}<div class="field-errors">{{ tarif_form.logement.errors|join:" " }}</div>{% endif %}
+
+                    <label for="{{ tarif_form.date_debut.id_for_label }}">{{ tarif_form.date_debut.label }}</label>
+                    {{ tarif_form.date_debut }}
+                    {% if tarif_form.date_debut.errors %}<div class="field-errors">{{ tarif_form.date_debut.errors|join:" " }}</div>{% endif %}
+
+                    <label for="{{ tarif_form.date_fin.id_for_label }}">{{ tarif_form.date_fin.label }}</label>
+                    {{ tarif_form.date_fin }}
+                    {% if tarif_form.date_fin.errors %}<div class="field-errors">{{ tarif_form.date_fin.errors|join:" " }}</div>{% endif %}
+
+                    <label for="{{ tarif_form.prix_special.id_for_label }}">{{ tarif_form.prix_special.label }}</label>
+                    {{ tarif_form.prix_special }}
+                    {% if tarif_form.prix_special.errors %}<div class="field-errors">{{ tarif_form.prix_special.errors|join:" " }}</div>{% endif %}
+
+                    {% if tarif_form.non_field_errors %}<div class="field-errors" role="alert">{{ tarif_form.non_field_errors|join:" " }}</div>{% endif %}
+
+                    <button type="submit">{% translate "Enregistrer le tarif" %}</button>
                 </form>
             {% else %}
                 <p>{% translate "La réception peut consulter le calendrier, mais seuls le gérant et le propriétaire peuvent bloquer des dates." %}</p>
@@ -430,9 +460,10 @@
 
                 {% for day in days %}
                     {% if day %}
-                        <div class="day day-{{ day.status }}" title="{{ day.label }}">
+                        <div class="day day-{{ day.status }}" title="{{ day.label }}{% if day.special_price %} — {{ day.special_price|floatformat:0 }} FCFA/nuit{% endif %}">
                             <span class="day-number">{{ day.number }}</span>
                             <span class="day-label">{{ day.label }}</span>
+                            {% if day.special_price %}<span class="day-price">{{ day.special_price|floatformat:0 }} FCFA/nuit</span>{% endif %}
 
                             {% if day.reserved_units %}
                                 <span class="day-occupancy">{% blocktranslate with total=inventory_total count reserved=day.reserved_units %}{{ reserved }}/{{ total }} chambre occupée{% plural %}{{ reserved }}/{{ total }} chambres occupées{% endblocktranslate %}</span>

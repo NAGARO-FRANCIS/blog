@@ -2,6 +2,7 @@ import calendar as calendar_module
 import logging
 import uuid
 from datetime import date, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.contrib import messages
 from django.contrib.auth import authenticate, login
@@ -21,9 +22,9 @@ from django.http import Http404, JsonResponse
 from accounts.decorators import verified_identity_required
 from accounts.models import Profile
 from .forms import (
-    InvitationEmployeEtablissementForm, InvitationEmployeInscriptionForm, EtablissementForm,
+    AvisLogementForm, InvitationEmployeEtablissementForm, InvitationEmployeInscriptionForm, EtablissementForm,
     LogementProprietaireForm, LogementTouristeForm, LogementHotelForm,
-    LogementResidenceForm, BlocageCalendrierForm, RechercheLogementForm, PhotoLogementFormSet,
+    LogementResidenceForm, BlocageCalendrierForm, TarifSaisonnierForm, RechercheLogementForm, PhotoLogementFormSet,
     VideoLogementFormSet, LogementTypeFormSet,
 )
 from .invitations import send_establishment_invitation
@@ -35,7 +36,7 @@ from .access import (
     require_establishment_permission,
 )
 from .models import (
-    BlocageCalendrier, EmployeEtablissement, Etablissement, FavoriLogement,
+    BlocageCalendrier, DisponibiliteCalendrier, EmployeEtablissement, Etablissement, FavoriLogement,
     InvitationEmployeEtablissement, Logement, PhotoLogement, Reservation,
     VideoLogement, Paiement, AvisLogement,
 )
@@ -98,17 +99,22 @@ def _apply_logement_filters(logements, cleaned_data):
 
 
 def _map_items(logements):
-    return [
-        {
+    items = []
+    for logement in logements:
+        if logement.latitude is None or logement.longitude is None:
+            continue
+        latitude = float(logement.latitude)
+        longitude = float(logement.longitude)
+        if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+            continue
+        items.append({
             'id': logement.id,
             'title': logement.titre,
-            'lat': float(logement.latitude),
-            'lng': float(logement.longitude),
+            'lat': latitude,
+            'lng': longitude,
             'url': f'/logement/{logement.id}/',
-        }
-        for logement in logements
-        if logement.latitude is not None and logement.longitude is not None
-    ]
+        })
+    return items
 
 
 @login_required
@@ -290,11 +296,19 @@ def detail_logement(request, id):
     
     # Vérifier si le logement est dans les favoris de l'utilisateur
     is_favorite = False
+    avis_reservations = Reservation.objects.none()
     if request.user.is_authenticated:
         is_favorite = FavoriLogement.objects.filter(
             utilisateur=request.user,
             logement=logement
         ).exists()
+        avis_reservations = Reservation.objects.filter(
+            logement=logement,
+            client_user=request.user,
+            statut='completed',
+        ).exclude(
+            avis__auteur=request.user,
+        ).order_by('-date_depart', '-pk')
 
     context = {
         'logement':           logement,
@@ -302,6 +316,12 @@ def detail_logement(request, id):
         'videos':             videos,
         'reservations_count': reservations_count,
         'is_favorite':        is_favorite,
+        'avis': logement.avis.filter(
+            est_visible=True,
+            parent__isnull=True,
+        ).select_related('auteur', 'reservation'),
+        'avis_form': AvisLogementForm(reservations=avis_reservations),
+        'avis_reservations': avis_reservations,
         'etablissement':      logement.etablissement,
         'etablissement_categories': (
             logement.etablissement.categories.exclude(id=logement.id)
@@ -310,6 +330,48 @@ def detail_logement(request, id):
     }
 
     return render(request, 'logement/detail_logement.html', context)
+
+
+@login_required
+@require_http_methods(["POST"])
+def ajouter_avis(request, id):
+    logement = get_object_or_404(Logement, pk=id)
+    reservations = Reservation.objects.filter(
+        logement=logement,
+        client_user=request.user,
+        statut='completed',
+    ).exclude(
+        avis__auteur=request.user,
+    ).order_by('-date_depart', '-pk')
+    if not reservations.exists():
+        messages.error(
+            request,
+            _('Un avis est possible uniquement après un séjour terminé, et une seule fois par séjour.'),
+        )
+        return redirect('logement:detail_logement', id=logement.pk)
+
+    form = AvisLogementForm(request.POST, reservations=reservations)
+    if form.is_valid():
+        reservation = form.cleaned_data['reservation'] or reservations.first()
+        avis, created = AvisLogement.objects.get_or_create(
+            reservation=reservation,
+            auteur=request.user,
+            defaults={
+                'logement': logement,
+                'note_logement': form.cleaned_data['note_logement'],
+                'note_proprietaire': form.cleaned_data['note_proprietaire'],
+                'commentaire': form.cleaned_data['commentaire'],
+            },
+        )
+        if created:
+            messages.success(request, _('Merci pour votre avis vérifié après séjour.'))
+        else:
+            messages.info(request, _('Vous avez déjà laissé un avis pour ce séjour.'))
+    else:
+        for errors in form.errors.values():
+            for error in errors:
+                messages.error(request, error)
+    return redirect('logement:detail_logement', id=logement.pk)
 
 
 @login_required
@@ -417,6 +479,15 @@ def reserver_logement(request, id):
                     )
                 else:
                     reservation.logement = locked_logement
+                    nights = (reservation.date_depart - reservation.date_arrivee).days
+                    seasonal_total = locked_logement.prix_total_pour_periode(
+                        reservation.date_arrivee,
+                        reservation.date_depart,
+                    )
+                    reservation.prix_total = seasonal_total
+                    reservation.prix_par_nuit = (
+                        seasonal_total / nights
+                    ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                     reservation.statut = 'confirmed'
                     reservation.save()
                     reservation.unites.set(available_units)
@@ -1892,19 +1963,44 @@ def calendrier_reservations(request):
     except (TypeError, ValueError):
         year, month = date.today().year, date.today().month
 
-    selected_id = request.GET.get('logement')
+    selected_id = request.GET.get('logement') or request.POST.get('logement')
     logement = logements.filter(id=selected_id).first() if selected_id else logements.first()
+    action = request.POST.get('action') if request.method == 'POST' else None
     form = BlocageCalendrierForm(
-        request.POST or None,
+        request.POST if action == 'block' else None,
         initial={'logement': logement.id if logement else None},
     )
     form.fields['logement'].queryset = logements
+    tarif_form = TarifSaisonnierForm(
+        request.POST if action == 'seasonal_price' else None,
+        initial={'logement': logement.id if logement else None},
+        logements=logements,
+    )
 
-    if request.method == 'POST' and form.is_valid():
-        blocage = form.save(commit=False)
-        if logements.filter(id=blocage.logement_id).exists():
-            blocage.save()
-            return redirect(f'{request.path}?year={blocage.date_debut.year}&month={blocage.date_debut.month}&logement={blocage.logement_id}')
+    if request.method == 'POST':
+        if action == 'block' and form.is_valid():
+            blocage = form.save(commit=False)
+            if logements.filter(id=blocage.logement_id).exists():
+                blocage.save()
+                return redirect(f'{request.path}?year={blocage.date_debut.year}&month={blocage.date_debut.month}&logement={blocage.logement_id}')
+        elif action == 'seasonal_price' and tarif_form.is_valid():
+            date_courante = tarif_form.cleaned_data['date_debut']
+            date_fin = tarif_form.cleaned_data['date_fin']
+            logement_tarif = tarif_form.cleaned_data['logement']
+            with transaction.atomic():
+                while date_courante <= date_fin:
+                    DisponibiliteCalendrier.objects.update_or_create(
+                        logement=logement_tarif,
+                        date=date_courante,
+                        defaults={'prix_special': tarif_form.cleaned_data['prix_special']},
+                    )
+                    date_courante += timedelta(days=1)
+            messages.success(request, _('Le tarif saisonnier a été enregistré.'))
+            return redirect(
+                f'{request.path}?year={tarif_form.cleaned_data["date_debut"].year}'
+                f'&month={tarif_form.cleaned_data["date_debut"].month}'
+                f'&logement={logement_tarif.pk}'
+            )
 
     days = []
     if logement:
@@ -1978,6 +2074,7 @@ def calendrier_reservations(request):
                     'number': day_number,
                     'status': status,
                     'label': label,
+                    'special_price': override.prix_special if override else None,
                     'reserved_units': reserved_units,
                     'available_units': available_units,
                     'reservations': day_reservations,
@@ -1991,6 +2088,7 @@ def calendrier_reservations(request):
         'logements': logements,
         'logement': logement,
         'blocage_form': form,
+        'tarif_form': tarif_form,
         'days': days,
         'calendar_month': date(year, month, 1),
         'previous_month': previous,

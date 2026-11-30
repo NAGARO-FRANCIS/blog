@@ -2,6 +2,7 @@
 {% load i18n static %}
 
 {% block title %}{% translate "Toutes les annonces" %} - Ivoire Connect{% endblock %}
+{% block extra_css %}{{ block.super }}{% if map_items %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endif %}{% endblock %}
 
 {% block content %}
 <div class="feed-wrapper">
@@ -70,6 +71,13 @@
         <h1>🇨🇮 {% translate "Trouvez votre prochain logement" %}</h1>
         <p>{% blocktranslate count counter=total_annonces|default:annonces|length %}{{ counter }} logement disponible maintenant{% plural %}{{ counter }} logements disponibles maintenant{% endblocktranslate %}</p>
     </div>
+
+    {% if map_items %}
+        <section class="feed-map-section" aria-labelledby="feed-map-title">
+            <h2 id="feed-map-title">{% translate "Logements sur la carte" %}</h2>
+            <div id="listing-map" role="region" aria-label="{% translate 'Carte des logements disponibles' %}"></div>
+        </section>
+    {% endif %}
 
     {% if annonces %}
         <div class="feed-grid">
@@ -233,6 +241,10 @@
     .feed-hero { text-align: center; padding: 28px 16px 8px; }
     .feed-hero h1 { font-size: 1.9rem; margin-bottom: 4px; color: #1a1a1a; }
     .feed-hero p { color: #888; font-size: 0.95rem; }
+
+    .feed-map-section { padding: 16px; }
+    .feed-map-section h2 { margin: 0 0 10px; font-size: 1.2rem; color: var(--ci-green-dark); }
+    #listing-map { height: 360px; border-radius: 16px; z-index: 0; }
 
     /* GRID */
     .feed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; padding: 16px; }
@@ -401,4 +413,26 @@ function burstHeart(event, button) {
     }
 }
 </script>
+{% if map_items %}
+    {{ map_items|json_script:"map-items-data" }}
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const mapItems = JSON.parse(document.getElementById('map-items-data').textContent);
+        const listingMap = L.map('listing-map');
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap contributors',
+            maxZoom: 19
+        }).addTo(listingMap);
+        const markerBounds = [];
+        mapItems.forEach(item => {
+            const marker = L.marker([item.lat, item.lng]).addTo(listingMap);
+            const link = document.createElement('a');
+            link.href = item.url;
+            link.textContent = item.title;
+            marker.bindPopup(link);
+            markerBounds.push([item.lat, item.lng]);
+        });
+        listingMap.fitBounds(markerBounds, { padding: [24, 24], maxZoom: 14 });
+    </script>
+{% endif %}
 {% endblock %}
