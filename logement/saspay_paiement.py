@@ -39,10 +39,10 @@ def _request(method, path, payload=None):
         raise SasPayNotConfigured('SASPAY_API_KEY is not configured')
 
     configured = getattr(settings, 'SASPAY_API_BASE_URL', '').strip()
-    if configured:
-        base_url = configured.rstrip('/')
-    elif api_key.startswith('sk_test_'):
+    if api_key.startswith('sk_test_'):
         base_url = 'https://sandbox-api.saspay.me/api/v1'
+    elif configured:
+        base_url = configured.rstrip('/')
     else:
         base_url = 'https://api.saspay.me/api/v1'
 
@@ -62,8 +62,10 @@ def _request(method, path, payload=None):
         with build_opener(_NoRedirect).open(request, timeout=15) as response:
             response_body = response.read()
     except HTTPError as exc:
+        error_body = exc.read().decode('utf-8', errors='replace')
+        print(f'SasPay HTTP {exc.code} ({base_url}{path}): {error_body}')
         raise SasPayAPIError(
-            f'SasPay returned HTTP {exc.code}',
+            f'SasPay returned HTTP {exc.code}: {error_body}',
             status_code=exc.code,
         ) from exc
     except (URLError, TimeoutError, OSError) as exc:
@@ -112,7 +114,7 @@ def initier_paiement(paiement, return_url):
         raise SasPayAPIError('SasPay checkout response is incomplete')
     try:
         UUID(session_id)
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         raise SasPayAPIError('SasPay returned an invalid checkout session ID') from exc
     parsed_url = urlsplit(checkout_url)
     if parsed_url.scheme != 'https' or not parsed_url.netloc:
