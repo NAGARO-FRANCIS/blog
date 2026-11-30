@@ -115,6 +115,20 @@ def mark_as_read(request, notification_id):
 
 
 @login_required
+@require_POST
+def open_notification_listing(request, notification_id):
+    """Mark the notification as read before opening its related listing."""
+    notification = get_object_or_404(
+        Notification,
+        id=notification_id,
+        recipient=request.user,
+        related_listing_id__isnull=False,
+    )
+    notification.mark_as_read()
+    return redirect('logement:detail_logement', id=notification.related_listing_id)
+
+
+@login_required
 def unread_notifications_count(request):
     """Obtenir le nombre de notifications non lues"""
     count = Notification.objects.filter(recipient=request.user, is_read=False).count()

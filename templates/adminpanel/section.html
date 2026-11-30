@@ -395,7 +395,7 @@
                     <tbody>{% for item in items %}<tr><td><strong>{{ item.title }}</strong><br><small>{{ item.message|truncatechars:180 }}</small></td><td>{{ item.get_notification_type_display }}</td><td>{{ item.actor|default:"Système" }}</td><td>{% if item.is_read %}{% translate "Lue" %}{% else %}{% translate "Non lue" %}{% endif %}</td><td>{{ item.created_at|date:"d/m/Y H:i" }}</td></tr>{% empty %}<tr><td colspan="5" class="empty-state">{% translate "Aucune notification reçue." %}</td></tr>{% endfor %}</tbody>
                 </table></div>
             {% elif active_section == 'statistiques' %}
-                <div class="stats-grid">
+                <div class="stats-grid statistics-kpis">
                     <div class="stat-card"><div><div class="stat-label">{% translate "Utilisateurs" %}</div><div class="stat-value">{{ total_users }}</div></div><div class="stat-icon" aria-hidden="true">👥</div></div>
                     <div class="stat-card"><div><div class="stat-label">{% translate "Logements" %}</div><div class="stat-value">{{ total_logements }}</div></div><div class="stat-icon" aria-hidden="true">🏠</div></div>
                     <div class="stat-card"><div><div class="stat-label">{% translate "Colocations" %}</div><div class="stat-value">{{ total_colocations }}</div></div><div class="stat-icon" aria-hidden="true">🤝</div></div>
@@ -404,6 +404,42 @@
                     <div class="stat-card"><div><div class="stat-label">{% translate "Avis" %}</div><div class="stat-value">{{ total_avis }}</div></div><div class="stat-icon" aria-hidden="true">⭐</div></div>
                     <div class="stat-card"><div><div class="stat-label">{% translate "Signalements" %}</div><div class="stat-value">{{ total_signalements }}</div></div><div class="stat-icon" aria-hidden="true">🚨</div></div>
                 </div>
+                <section class="statistics-charts" aria-labelledby="statistics-charts-title">
+                    <div class="statistics-heading">
+                        <div>
+                            <p>{% translate "Activité de la plateforme" %}</p>
+                            <h2 id="statistics-charts-title">{% translate "Évolution sur les 12 derniers mois" %}</h2>
+                        </div>
+                        <span>{% translate "Données mises à jour à l'ouverture" %}</span>
+                    </div>
+                    <div class="statistics-chart-grid">
+                        <article class="statistics-chart-card statistics-chart-card--wide">
+                            <h3>{% translate "Inscriptions et réservations" %}</h3>
+                            <p>{% translate "Nombre créé chaque mois" %}</p>
+                            <div class="statistics-chart-frame">
+                                <canvas id="statistics-growth-chart" role="img" aria-label="{% translate 'Courbe des inscriptions et réservations par mois' %}"></canvas>
+                            </div>
+                        </article>
+                        <article class="statistics-chart-card">
+                            <h3>{% translate "Revenus encaissés" %}</h3>
+                            <p>{% translate "Paiements complétés, par mois" %}</p>
+                            <div class="statistics-chart-frame">
+                                <canvas id="statistics-revenue-chart" role="img" aria-label="{% translate 'Histogramme des revenus mensuels' %}"></canvas>
+                            </div>
+                        </article>
+                        <article class="statistics-chart-card">
+                            <h3>{% translate "Répartition des réservations" %}</h3>
+                            <p>{% translate "Par statut, toutes périodes confondues" %}</p>
+                            <div class="statistics-chart-frame">
+                                {% if total_reservations %}
+                                    <canvas id="statistics-status-chart" role="img" aria-label="{% translate 'Diagramme des réservations par statut' %}"></canvas>
+                                {% else %}
+                                    <p class="statistics-chart-empty">{% translate "Aucune réservation à afficher." %}</p>
+                                {% endif %}
+                            </div>
+                        </article>
+                    </div>
+                </section>
             {% elif active_section == 'parametres' %}
                 <section class="panel panel--padded">
                     <div class="section-header-row"><div><h2>{% translate "État du système" %}</h2><p>{% translate "Vue de contrôle des principales données de la plateforme." %}</p></div><span class="badge ok">{{ system_status }}</span></div>
@@ -430,6 +466,142 @@
         </div>
     </main>
 </div>
+
+{% if active_section == 'statistiques' %}
+    {{ statistics_chart_data|json_script:"admin-statistics-chart-data" }}
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script>
+        (() => {
+            const dataElement = document.getElementById('admin-statistics-chart-data');
+            if (!dataElement || typeof Chart === 'undefined') return;
+
+            const data = JSON.parse(dataElement.textContent);
+            const colors = {
+                green: '#009E60',
+                greenFill: 'rgba(0, 158, 96, .14)',
+                orange: '#F77F00',
+                orangeFill: 'rgba(247, 127, 0, .14)',
+                grid: 'rgba(91, 107, 98, .16)',
+                text: '#5B6B62'
+            };
+
+            Chart.defaults.font.family = "'Figtree', system-ui, sans-serif";
+            Chart.defaults.color = colors.text;
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                Chart.defaults.animation = false;
+            }
+
+            const commonOptions = {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {mode: 'index', intersect: false},
+                plugins: {
+                    legend: {position: 'bottom', labels: {usePointStyle: true, padding: 18}},
+                    tooltip: {padding: 12, cornerRadius: 10}
+                },
+                scales: {
+                    x: {
+                        grid: {display: false},
+                        ticks: {maxRotation: 0, autoSkip: true, maxTicksLimit: 6}
+                    },
+                    y: {
+                        beginAtZero: true,
+                        grid: {color: colors.grid},
+                        ticks: {precision: 0}
+                    }
+                }
+            };
+
+            const growthCanvas = document.getElementById('statistics-growth-chart');
+            if (growthCanvas) {
+                new Chart(growthCanvas, {
+                    type: 'line',
+                    data: {
+                        labels: data.months,
+                        datasets: [
+                            {
+                                label: '{% translate "Utilisateurs" %}',
+                                data: data.users,
+                                borderColor: colors.green,
+                                backgroundColor: colors.greenFill,
+                                fill: true,
+                                tension: .35
+                            },
+                            {
+                                label: '{% translate "Réservations" %}',
+                                data: data.reservations,
+                                borderColor: colors.orange,
+                                backgroundColor: colors.orangeFill,
+                                fill: true,
+                                tension: .35
+                            }
+                        ]
+                    },
+                    options: commonOptions
+                });
+            }
+
+            const revenueCanvas = document.getElementById('statistics-revenue-chart');
+            if (revenueCanvas) {
+                new Chart(revenueCanvas, {
+                    type: 'bar',
+                    data: {
+                        labels: data.months,
+                        datasets: [{
+                            label: '{% translate "Revenus (FCFA)" %}',
+                            data: data.revenue.map(Number),
+                            backgroundColor: colors.green,
+                            borderRadius: 6
+                        }]
+                    },
+                    options: {
+                        ...commonOptions,
+                        plugins: {
+                            ...commonOptions.plugins,
+                            tooltip: {
+                                ...commonOptions.plugins.tooltip,
+                                callbacks: {
+                                    label: context => `${Number(context.parsed.y).toLocaleString('fr-FR')} FCFA`
+                                }
+                            }
+                        },
+                        scales: {
+                            ...commonOptions.scales,
+                            y: {
+                                ...commonOptions.scales.y,
+                                ticks: {
+                                    callback: value => Number(value).toLocaleString('fr-FR')
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            const statusCanvas = document.getElementById('statistics-status-chart');
+            if (statusCanvas) {
+                new Chart(statusCanvas, {
+                    type: 'doughnut',
+                    data: {
+                        labels: data.reservation_status_labels,
+                        datasets: [{
+                            data: data.reservation_status_values,
+                            backgroundColor: ['#F77F00', '#009E60', '#0B5D3B', '#B3261E', '#6C7A73'],
+                            borderColor: '#FFFFFF',
+                            borderWidth: 3
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '62%',
+                        plugins: commonOptions.plugins
+                    }
+                });
+            }
+        })();
+    </script>
+{% endif %}
 
 <script>
     document.addEventListener('DOMContentLoaded', function () {
@@ -668,6 +840,61 @@
         gap: 1rem;
         margin-bottom: 1.25rem;
     }
+    .admin-shell .statistics-heading {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin: 1.5rem 0 1rem;
+    }
+    .admin-shell .statistics-heading p {
+        color: var(--ci-orange-text);
+        font-size: 13px;
+        font-weight: 600;
+    }
+    .admin-shell .statistics-heading h2 {
+        margin-top: 4px;
+        color: var(--ci-green-deep);
+        font: 700 1.35rem/1.25 'Bricolage Grotesque', sans-serif;
+    }
+    .admin-shell .statistics-heading > span { color: var(--ci-muted); font-size: 13px; }
+    .admin-shell .statistics-chart-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1rem;
+    }
+    .admin-shell .statistics-chart-card {
+        min-width: 0;
+        padding: 1.15rem;
+        overflow: hidden;
+        border: 1px solid var(--ci-line);
+        border-radius: var(--radius);
+        background: var(--ci-white);
+    }
+    .admin-shell .statistics-chart-card--wide { grid-column: 1 / -1; }
+    .admin-shell .statistics-chart-card h3 {
+        color: var(--ci-ink);
+        font: 700 1rem 'Bricolage Grotesque', sans-serif;
+    }
+    .admin-shell .statistics-chart-card > p {
+        margin-top: 4px;
+        color: var(--ci-muted);
+        font-size: 13px;
+    }
+    .admin-shell .statistics-chart-frame {
+        position: relative;
+        width: 100%;
+        height: 280px;
+        margin-top: 12px;
+    }
+    .admin-shell .statistics-chart-empty {
+        display: grid;
+        height: 100%;
+        place-items: center;
+        text-align: center;
+    }
+    .admin-shell .statistics-chart-frame canvas { max-width: 100%; }
     .admin-shell .stat-card {
         display: flex;
         align-items: center;
@@ -924,6 +1151,15 @@
         .admin-shell .topbar-user div:first-child { display: none; }
         .admin-shell .detail-list { grid-template-columns: 1fr; gap: 2px; }
         .admin-shell .detail-list dd { margin-bottom: 8px; }
+        .admin-shell .statistics-chart-grid { grid-template-columns: minmax(0, 1fr); }
+        .admin-shell .statistics-chart-card--wide { grid-column: auto; }
+        .admin-shell .statistics-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+        .admin-shell .statistics-chart-frame { height: 250px; }
+        .admin-shell .statistics-chart-card { padding: 1rem; }
+    }
+    @media (max-width: 380px) {
+        .admin-shell .statistics-kpis { grid-template-columns: minmax(0, 1fr); }
+        .admin-shell .statistics-chart-frame { height: 220px; }
     }
     @media (prefers-reduced-motion: reduce) {
         .admin-shell * { transition: none !important; }

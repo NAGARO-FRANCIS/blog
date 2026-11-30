@@ -23,10 +23,15 @@ load_dotenv(BASE_DIR / '.env')
 # ---------------------------------------------------------------------------
 # Sécurité de base
 # ---------------------------------------------------------------------------
-SECRET_KEY = os.getenv(
-    'SECRET_KEY',
-    'django-insecure-8%g05@gf^wfr_j=#k#+1bilpi)veftxmq1wym-me13p9fdp_rp'  # Clé dev uniquement
-)
+# ---------------------------------------------------------------------------
+# SasPay
+# SASPAY_API_BASE_URL reste VIDE : l'adresse est choisie selon la clé
+# (sk_test_ -> sandbox, sk_live_ -> production), voir logement/saspay_paiement.py
+# ---------------------------------------------------------------------------
+SASPAY_API_KEY = os.getenv('SASPAY_API_KEY', '').strip()
+SASPAY_WEBHOOK_SECRET = os.getenv('SASPAY_WEBHOOK_SECRET', '').strip()
+SASPAY_API_BASE_URL = os.getenv('SASPAY_API_BASE_URL', '').strip().rstrip('/')
+APP_URL = os.getenv('APP_URL', '').strip().rstrip('/')
 
 # En production, toujours False (mettre DEBUG=True dans le .env en local)
 DEBUG = os.getenv('DEBUG', 'False').lower() in ('true', '1', 'yes')
@@ -180,10 +185,7 @@ ACCOUNT_ACTIVATION_DAYS = 7
 # SasPay
 # ---------------------------------------------------------------------------
 SASPAY_API_KEY = os.getenv('SASPAY_API_KEY', '').strip()
-SASPAY_API_BASE_URL = os.getenv(
-    'SASPAY_API_BASE_URL',
-    'https://api.saspay.me/api/v1',
-).strip().rstrip('/')
+SASPAY_API_BASE_URL = os.getenv('SASPAY_API_BASE_URL', '').strip().rstrip('/')
 APP_URL = os.getenv('APP_URL', '').strip().rstrip('/')
 
 # ---------------------------------------------------------------------------

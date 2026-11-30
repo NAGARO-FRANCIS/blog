@@ -57,9 +57,12 @@
                             {% if not notification.is_read or notification.related_listing_id %}
                             <div class="notification-actions">
                                 {% if notification.related_listing_id %}
-                                    <a href="{% url 'logement:detail_logement' notification.related_listing_id %}" class="notification-action-btn notification-action-btn--link">
-                                        {% translate "Voir l'annonce" %}
-                                    </a>
+                                    <form method="post" action="{% url 'accounts:open_notification_listing' notification.id %}" class="notification-open-listing-form">
+                                        {% csrf_token %}
+                                        <button type="submit" class="notification-action-btn notification-action-btn--link">
+                                            {% translate "Voir l'annonce" %}
+                                        </button>
+                                    </form>
                                 {% endif %}
                                 {% if not notification.is_read %}
                                     <button type="button" class="notification-action-btn" data-mark-read onclick="markAsRead({{ notification.id }})">
@@ -304,6 +307,8 @@
     flex-wrap: wrap;
     margin-top: 12px;
 }
+
+.notification-open-listing-form { margin: 0; }
 
 .notification-action-btn {
     background: transparent;

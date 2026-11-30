@@ -30,6 +30,8 @@
                         <h1>{% if other_participant %}{{ other_participant.get_full_name|default:other_participant.username }}{% else %}{% translate "Contact indisponible" %}{% endif %}</h1>
                         {% if conversation.annonce %}
                             <p class="cd-subject">📄 {% translate "À propos de:" %} {{ conversation.annonce.titre }}</p>
+                        {% elif conversation.annonce_logement %}
+                            <p class="cd-subject">📄 {% translate "À propos de:" %} {{ conversation.annonce_logement.titre }}</p>
                         {% endif %}
                         <p class="cd-status">
                             {% if other_participant and other_participant.profile.verified %}

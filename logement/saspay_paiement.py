@@ -38,11 +38,14 @@ def _request(method, path, payload=None):
     if not api_key:
         raise SasPayNotConfigured('SASPAY_API_KEY is not configured')
 
-    base_url = getattr(
-        settings,
-        'SASPAY_API_BASE_URL',
-        'https://api.saspay.me/api/v1',
-    ).rstrip('/')
+    configured = getattr(settings, 'SASPAY_API_BASE_URL', '').strip()
+    if configured:
+        base_url = configured.rstrip('/')
+    elif api_key.startswith('sk_test_'):
+        base_url = 'https://sandbox-api.saspay.me/api/v1'
+    else:
+        base_url = 'https://api.saspay.me/api/v1'
+
     body = json.dumps(payload).encode('utf-8') if payload is not None else None
     request = Request(
         f'{base_url}{path}',

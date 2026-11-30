@@ -1,4 +1,4 @@
-```html
+
 {% extends 'base.html' %}
 {% load i18n %}
 {% load static %}
@@ -1023,7 +1023,7 @@
               <div class="rc-alert-text">
                 {% translate "Le paiement est en attente de confirmation par SasPay." %}
                 {% if reservation.paiement.saspay_checkout_url %}
-                  <a href="{{ reservation.paiement.saspay_checkout_url }}" rel="noopener noreferrer">
+                  <a href="{% url 'logement:paiement' reservation.id %}">
                     {% translate "Reprendre le paiement sécurisé" %}
                   </a>
                 {% endif %}
@@ -1129,6 +1129,12 @@
 
   <!-- Boutons d'action -->
   <div class="rc-actions">
+    {% if reservation.statut != 'cancelled' and reservation.paiement and reservation.paiement.statut != 'completed' and reservation.paiement.statut != 'refunded' %}
+      <a href="{% url 'logement:paiement' reservation.id %}" class="rc-btn primary">
+        💳 {% if reservation.paiement.methode == 'cash' %}{% translate "Payer en ligne" %}{% else %}{% translate "Reprendre le paiement" %}{% endif %}
+      </a>
+    {% endif %}
+
     {% if can_cancel_reservation %}
       <form method="post"
             action="{% url 'logement:annuler_reservation' reservation.pk %}"

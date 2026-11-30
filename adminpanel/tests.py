@@ -65,6 +65,23 @@ class AdminPanelDashboardTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Nouvelle alerte admin')
 
+    def test_statistics_page_includes_monthly_charts_and_reservation_status_data(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(reverse('adminpanel:statistiques'))
+
+        self.assertEqual(response.status_code, 200)
+        chart_data = response.context['statistics_chart_data']
+        self.assertEqual(len(chart_data['months']), 12)
+        self.assertEqual(len(chart_data['users']), 12)
+        self.assertEqual(len(chart_data['reservations']), 12)
+        self.assertEqual(len(chart_data['revenue']), 12)
+        self.assertEqual(chart_data['users'][-1], 1)
+        self.assertEqual(sum(chart_data['reservation_status_values']), 0)
+        self.assertContains(response, 'statistics-growth-chart')
+        self.assertContains(response, 'statistics-revenue-chart')
+        self.assertContains(response, 'Aucune réservation à afficher.')
+
     def test_users_filter_supports_the_five_account_categories(self):
         profiles = {'locataire': self.profile}
         for username, category in (

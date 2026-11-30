@@ -1,3 +1,4 @@
+from datetime import datetime, time
 from decimal import Decimal
 
 from django.contrib import messages
@@ -5,6 +6,7 @@ from django.contrib.auth.decorators import user_passes_test
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models import Count, F, Sum
+from django.db.models.functions import TruncMonth
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.core.paginator import Paginator
@@ -57,6 +59,28 @@ def _build_section_context(request, section_name, title, items=None, stats=None)
         else:
             context["items"] = items
     return context
+
+
+def _shift_month(month, offset):
+    month_index = month.year * 12 + month.month - 1 + offset
+    year, month_number = divmod(month_index, 12)
+    return month.replace(year=year, month=month_number + 1, day=1)
+
+
+def _monthly_chart_values(queryset, date_field, aggregate, start_at, end_at):
+    rows = (
+        queryset.filter(**{
+            f'{date_field}__gte': start_at,
+            f'{date_field}__lt': end_at,
+        })
+        .annotate(month=TruncMonth(date_field))
+        .values('month')
+        .annotate(value=aggregate)
+    )
+    return {
+        (row['month'].year, row['month'].month): row['value']
+        for row in rows
+    }
 
 
 def is_staff(user):
@@ -1123,6 +1147,66 @@ def notifications(request):
 
 @user_passes_test(is_staff)
 def statistiques(request):
+    current_month = timezone.localdate().replace(day=1)
+    chart_months = [_shift_month(current_month, offset) for offset in range(-11, 1)]
+    start_at = timezone.make_aware(
+        datetime.combine(chart_months[0], time.min),
+        timezone.get_current_timezone(),
+    )
+    end_at = timezone.make_aware(
+        datetime.combine(_shift_month(current_month, 1), time.min),
+        timezone.get_current_timezone(),
+    )
+
+    user_counts = _monthly_chart_values(
+        User.objects.all(),
+        'date_joined',
+        Count('pk'),
+        start_at,
+        end_at,
+    )
+    reservation_counts = _monthly_chart_values(
+        Reservation.objects.all(),
+        'created_at',
+        Count('pk'),
+        start_at,
+        end_at,
+    )
+    revenue_counts = _monthly_chart_values(
+        Paiement.objects.filter(statut='completed', completed_at__isnull=False),
+        'completed_at',
+        Sum('montant'),
+        start_at,
+        end_at,
+    )
+    reservation_status_counts = {
+        row['statut']: row['total']
+        for row in Reservation.objects.values('statut').annotate(total=Count('pk'))
+    }
+    chart_data = {
+        'months': [month.strftime('%m/%Y') for month in chart_months],
+        'users': [
+            user_counts.get((month.year, month.month), 0)
+            for month in chart_months
+        ],
+        'reservations': [
+            reservation_counts.get((month.year, month.month), 0)
+            for month in chart_months
+        ],
+        'revenue': [
+            format(
+                revenue_counts.get((month.year, month.month)) or Decimal('0'),
+                '.2f',
+            )
+            for month in chart_months
+        ],
+        'reservation_status_labels': [str(label) for _, label in Reservation.STATUT_CHOICES],
+        'reservation_status_values': [
+            reservation_status_counts.get(status, 0)
+            for status, _ in Reservation.STATUT_CHOICES
+        ],
+    }
+
     return render(request, 'adminpanel/section.html', _build_section_context(request, 'statistiques', 'Statistiques', [], {
         'total_users': User.objects.count(),
         'total_logements': Logement.objects.count(),
@@ -1131,6 +1215,7 @@ def statistiques(request):
         'total_paiements': Paiement.objects.count(),
         'total_avis': AvisLogement.objects.count(),
         'total_signalements': SignalementAvis.objects.count(),
+        'statistics_chart_data': chart_data,
     }))
 
 

@@ -20,6 +20,14 @@ class Conversation(models.Model):
         related_name='conversations',
         help_text="Annonce liée à la conversation"
     )
+    annonce_logement = models.ForeignKey(
+        'logement.Logement',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='conversations',
+        help_text="Annonce de logement liée à la conversation"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

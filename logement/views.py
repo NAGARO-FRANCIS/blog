@@ -1,4 +1,5 @@
 import calendar as calendar_module
+import logging
 import uuid
 from datetime import date, timedelta
 
@@ -9,7 +10,7 @@ from django.contrib.auth.models import User
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Q, Sum, Avg, Count
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
@@ -440,7 +441,7 @@ def reserver_logement(request, id):
             reservation_created(reservation)
             from accounts.notification_service import reservation_confirmed
             reservation_confirmed(reservation)
-            return redirect('logement:confirmation_reservation', reservation_id=reservation.id)
+            return redirect('logement:paiement', reservation_id=reservation.id)
     else:
         from .forms import ReservationForm
         form = ReservationForm(logement=logement)
@@ -453,7 +454,7 @@ def reserver_logement(request, id):
 
 @require_http_methods(["GET", "POST"])
 def paiement_reservation(request, reservation_id):
-    """Page de paiement avec support multi-méthodes (MOUV, Orange Money, Wave, Stripe, Virement, Cash)"""
+    """Affiche le choix de paiement et initialise SasPay ou le paiement sur place."""
     from .models import Reservation, Paiement
     import importlib
     import os
@@ -490,23 +491,79 @@ def paiement_reservation(request, reservation_id):
         messages.error(request, _('Cette réservation a été annulée et ne peut plus être payée.'))
         return redirect('logement:confirmation_reservation', reservation_id=reservation.id)
 
-    if reservation.logement.account_type in ('hotel', 'residence'):
-        if request.method == 'POST':
-            return JsonResponse({
-                'success': False,
-                'message': _('Le paiement de cette réservation se fait sur place, à votre arrivée.'),
-            }, status=400)
-        return redirect(
-            'logement:confirmation_reservation',
-            reservation_id=reservation.id,
-        )
-
     if stripe is not None:
         stripe.api_key = os.getenv('STRIPE_SECRET_KEY', '')
 
     # Traitement POST (traitement du paiement)
     if request.method == 'POST':
-        payment_method = request.POST.get('payment_method', 'stripe')
+        payment_method = request.POST.get('payment_method', 'saspay')
+        is_hospitality_reservation = reservation.logement.account_type in ('hotel', 'residence')
+        if is_hospitality_reservation and payment_method not in ('saspay', 'cash'):
+            return JsonResponse({
+                'success': False,
+                'message': _('Choisissez SasPay ou le paiement sur place.'),
+            }, status=422)
+
+        if payment_method == 'cash':
+            with transaction.atomic():
+                paiement, created = Paiement.objects.get_or_create(
+                    reservation=reservation,
+                    defaults={
+                        'montant': reservation.montant_final,
+                        'methode': 'cash',
+                        'statut': 'pending',
+                    },
+                )
+                paiement = Paiement.objects.select_for_update().get(pk=paiement.pk)
+                if paiement.statut == 'completed':
+                    return JsonResponse({
+                        'success': True,
+                        'message': _('Cette réservation est déjà payée.'),
+                        'redirect_url': reverse(
+                            'logement:confirmation_reservation',
+                            args=[reservation.id],
+                        ),
+                    })
+                if (
+                    paiement.methode == 'saspay'
+                    and paiement.statut == 'pending'
+                    and paiement.saspay_checkout_session_id
+                ):
+                    return JsonResponse({
+                        'success': False,
+                        'message': _(
+                            'Un paiement SasPay est déjà en cours. Terminez-le ou attendez sa vérification avant de choisir le paiement sur place.'
+                        ),
+                    }, status=409)
+
+                if paiement.statut == 'failed':
+                    paiement.saspay_checkout_session_id = None
+                    paiement.saspay_checkout_url = ''
+                paiement.methode = 'cash'
+                paiement.statut = 'pending'
+                paiement.montant = reservation.montant_final
+                paiement.description = _("Paiement à l'arrivée")
+                paiement.save(update_fields=[
+                    'methode',
+                    'statut',
+                    'montant',
+                    'description',
+                    'saspay_checkout_session_id',
+                    'saspay_checkout_url',
+                ])
+
+                if reservation.statut != 'confirmed':
+                    reservation.statut = 'confirmed'
+                    reservation.save(update_fields=['statut', 'updated_at'])
+
+            return JsonResponse({
+                'success': True,
+                'message': _('Réservation confirmée. Paiement à l’arrivée.'),
+                'redirect_url': reverse(
+                    'logement:confirmation_reservation',
+                    args=[reservation.id],
+                ),
+            })
 
         if payment_method == 'saspay':
             from .saspay_paiement import (
@@ -536,7 +593,7 @@ def paiement_reservation(request, reservation_id):
                                 args=[reservation.id],
                             ),
                         })
-                    if not created and paiement.methode != 'saspay':
+                    if not created and paiement.methode not in ('cash', 'saspay'):
                         return JsonResponse({
                             'success': False,
                             'message': _(
@@ -544,11 +601,26 @@ def paiement_reservation(request, reservation_id):
                             ),
                         }, status=409)
 
+                    if paiement.statut == 'failed':
+                        paiement.saspay_checkout_session_id = None
+                        paiement.saspay_checkout_url = ''
+                    paiement.statut = 'pending'
                     paiement.methode = 'saspay'
                     paiement.montant = reservation.montant_final
-                    paiement.save(update_fields=['methode', 'montant'])
+                    paiement.description = _('Paiement sécurisé via SasPay')
+                    paiement.save(update_fields=[
+                        'statut',
+                        'methode',
+                        'montant',
+                        'description',
+                        'saspay_checkout_session_id',
+                        'saspay_checkout_url',
+                    ])
 
-                    app_url = settings.APP_URL or request.build_absolute_uri('/').rstrip('/')
+                    app_url = (
+                        getattr(settings, 'APP_URL', '')
+                        or request.build_absolute_uri('/').rstrip('/')
+                    )
                     return_url = app_url + reverse(
                         'logement:saspay_retour',
                         args=[reservation.id],
@@ -1966,25 +2038,38 @@ def mes_paiements(request):
 @login_required
 @require_POST
 def confirmer_paiement_especes(request, paiement_id):
-    with transaction.atomic():
-        reservation, paiement = _lock_owner_payment(
-            request.user,
+    try:
+        with transaction.atomic():
+            reservation, paiement = _lock_owner_payment(
+                request.user,
+                paiement_id,
+                'confirm_cash_payment',
+            )
+            if (
+                paiement.methode != 'cash'
+                or paiement.statut != 'pending'
+                or reservation.statut == 'cancelled'
+            ):
+                messages.error(request, _('Ce paiement ne peut pas être confirmé comme paiement sur place.'))
+            else:
+                paiement.statut = 'completed'
+                paiement.completed_at = timezone.now()
+                paiement.save(update_fields=['statut', 'completed_at'])
+                reservation.paye = True
+                reservation.save(update_fields=['paye', 'updated_at'])
+                messages.success(request, _('Paiement sur place enregistré.'))
+    except OperationalError as exc:
+        if 'locked' not in str(exc).casefold():
+            raise
+        logging.getLogger(__name__).warning(
+            'Base de données verrouillée pendant la confirmation du paiement %s.',
             paiement_id,
-            'confirm_cash_payment',
+            exc_info=True,
         )
-        if (
-            paiement.methode != 'cash'
-            or paiement.statut != 'pending'
-            or reservation.statut == 'cancelled'
-        ):
-            messages.error(request, _('Ce paiement ne peut pas être confirmé comme paiement sur place.'))
-        else:
-            paiement.statut = 'completed'
-            paiement.completed_at = timezone.now()
-            paiement.save(update_fields=['statut', 'completed_at'])
-            reservation.paye = True
-            reservation.save(update_fields=['paye', 'updated_at'])
-            messages.success(request, _('Paiement sur place enregistré.'))
+        messages.error(
+            request,
+            _('La base de données est temporairement occupée. Réessayez dans quelques secondes.'),
+        )
     return redirect('logement:mes_paiements')
 
 

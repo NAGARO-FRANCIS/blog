@@ -59,6 +59,10 @@
                                 <div class="cv-subject">
                                     📄 {{ conv_info.conversation.annonce.titre|truncatechars:50 }}
                                 </div>
+                            {% elif conv_info.conversation.annonce_logement %}
+                                <div class="cv-subject">
+                                    📄 {{ conv_info.conversation.annonce_logement.titre|truncatechars:50 }}
+                                </div>
                             {% endif %}
 
                             {% if conv_info.last_message %}

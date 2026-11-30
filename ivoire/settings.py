@@ -127,6 +127,7 @@ if DB_ENGINE == 'sqlite':
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
             'NAME': BASE_DIR / 'db.sqlite3',
+            'OPTIONS': {'timeout': 20},
         }
     }
 elif DB_ENGINE in ('postgres', 'postgresql'):
@@ -214,6 +215,12 @@ EMAIL_TIMEOUT = int(os.getenv('EMAIL_TIMEOUT', '20'))
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', EMAIL_HOST_USER or 'no-reply@localhost')
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 ACCOUNT_ACTIVATION_DAYS = 7
+
+# SasPay credentials are backend-only; select test/live credentials with the
+# corresponding key prefix while keeping the API host unchanged.
+SASPAY_API_KEY = os.getenv('SASPAY_API_KEY', '').strip()
+SASPAY_API_BASE_URL = 'https://api.saspay.me/api/v1'
+APP_URL = os.getenv('APP_URL', '').strip().rstrip('/')
 
 USE_I18N = True
 

@@ -414,6 +414,9 @@
 
     /* ── Carte formulaire ── */
     .iw-form {
+        width: 100%;
+        max-width: none;
+        margin: 0;
         background: var(--ci-white);
         border: 1px solid var(--ci-line);
         border-radius: 18px;
@@ -872,6 +875,7 @@
 
         const panels = Array.from(wizard.querySelectorAll('[data-individual-panel]'));
         const steps = Array.from(wizard.querySelectorAll('[data-individual-step]'));
+        const stepsContainer = wizard.querySelector('.individual-steps');
         const progressBar = wizard.querySelector('#individual-progress-bar');
         const previousButton = wizard.querySelector('#individual-step-previous');
         const nextButton = wizard.querySelector('#individual-step-next');
@@ -899,9 +903,17 @@
             submitButton.hidden = currentStep !== panels.length - 1;
             actions.dataset.currentStep = String(currentStep);
 
-            // Sur mobile, la liste des étapes défile : on garde l'étape active visible
-            if (userTriggered && steps[currentStep].scrollIntoView) {
-                steps[currentStep].scrollIntoView({block: 'nearest', inline: 'center'});
+            // Ne faire défiler que la barre d'étapes lorsqu'elle déborde, jamais la page.
+            if (userTriggered && stepsContainer.scrollWidth > stepsContainer.clientWidth) {
+                const step = steps[currentStep];
+                const stepRect = step.getBoundingClientRect();
+                const containerRect = stepsContainer.getBoundingClientRect();
+                const centeredLeft = stepsContainer.scrollLeft + stepRect.left - containerRect.left
+                    - (stepsContainer.clientWidth - step.clientWidth) / 2;
+                stepsContainer.scrollLeft = Math.max(
+                    0,
+                    Math.min(centeredLeft, stepsContainer.scrollWidth - stepsContainer.clientWidth)
+                );
             }
         }
 

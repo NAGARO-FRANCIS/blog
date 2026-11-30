@@ -4,6 +4,7 @@ from urllib.parse import urlencode
 
 from django.contrib.auth.models import User
 from django.core import mail
+from django.db import OperationalError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -347,7 +348,7 @@ class SasPayIntegrationTests(TestCase):
             titre='Appartement SasPay',
             description='Description test',
             ville='Abidjan',
-            account_type='individu',
+            account_type='hotel',
             prix_par_nuit=10000,
             proprietaire=owner,
         )
@@ -364,6 +365,7 @@ class SasPayIntegrationTests(TestCase):
             prix_par_nuit=10000,
             nombre_nuits=2,
             prix_total=20000,
+            frais_service=1500,
             montant_final=21500,
         )
         self.client.force_login(self.customer)
@@ -377,6 +379,12 @@ class SasPayIntegrationTests(TestCase):
     def test_saspay_starts_hosted_checkout_with_decimal_amount(self, api_request):
         session_id = 'e3e1b06a-c29c-4f75-91bc-5f829b88813c'
         checkout_url = 'https://checkout.saspay.me/session/example'
+        paiement = Paiement.objects.create(
+            reservation=self.reservation,
+            montant=self.reservation.montant_final,
+            methode='cash',
+            statut='pending',
+        )
         api_request.return_value = {
             'id': session_id,
             'checkout_url': checkout_url,
@@ -409,6 +417,31 @@ class SasPayIntegrationTests(TestCase):
         self.assertEqual(retry_response.status_code, 200)
         self.assertEqual(retry_response.json()['redirect_url'], checkout_url)
         api_request.assert_called_once()
+
+    @override_settings(
+        SASPAY_API_KEY='sk_test_example',
+        SASPAY_API_BASE_URL='https://sandbox-api.saspay.me/api/v1',
+        APP_URL='',
+    )
+    @mock.patch(
+        'logement.saspay_paiement._request',
+        return_value={
+            'id': 'e3e1b06a-c29c-4f75-91bc-5f829b88813c',
+            'checkout_url': 'https://checkout.saspay.me/session/example',
+        },
+    )
+    def test_saspay_checkout_uses_request_host_when_app_url_is_unset(self, api_request):
+        response = self.client.post(
+            reverse('logement:paiement', args=[self.reservation.pk]),
+            {'payment_method': 'saspay'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = api_request.call_args.args[2]
+        self.assertEqual(
+            payload['return_url'],
+            f'http://testserver{reverse("logement:saspay_retour", args=[self.reservation.pk])}',
+        )
 
     @mock.patch(
         'logement.saspay_paiement._request',
@@ -502,6 +535,30 @@ class ReservationSecurityTests(TestCase):
             )
         return user
 
+    def test_booking_page_explains_remote_reservation_and_payment_on_arrival(self):
+        owner = User.objects.create_user(
+            username='owner_remote_booking',
+            password='StrongPassword123!',
+        )
+        logement = Logement.objects.create(
+            titre='Hôtel à réserver en ligne',
+            description='Description test',
+            ville='Abidjan',
+            account_type='hotel',
+            prix_par_nuit=10000,
+            proprietaire=owner,
+        )
+
+        response = self.client.get(
+            reverse('logement:reserver_logement', args=[logement.id]),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Comment se déroule votre réservation ?')
+        self.assertContains(response, 'Payez à votre arrivée')
+        self.assertContains(response, 'identité vérifiée')
+        self.assertContains(response, 'Aucun paiement en ligne')
+
     def test_anonymous_user_cannot_create_a_reservation(self):
         self.client.logout()
         logement = Logement.objects.create(
@@ -553,7 +610,7 @@ class ReservationSecurityTests(TestCase):
         self.assertRedirects(response, reverse('accounts:verification_docs'))
         self.assertFalse(Reservation.objects.filter(logement=logement).exists())
 
-    def test_reservations_hotel_et_residence_sont_confirmees_avec_paiement_sur_place(self):
+    def test_reservations_hotel_et_residence_proposent_paiement_en_ligne_ou_sur_place(self):
         for account_type in ('hotel', 'residence'):
             with self.subTest(account_type=account_type):
                 owner = User.objects.create_user(
@@ -586,7 +643,7 @@ class ReservationSecurityTests(TestCase):
                 reservation = Reservation.objects.get(logement=logement)
                 self.assertRedirects(
                     response,
-                    reverse('logement:confirmation_reservation', args=[reservation.id]),
+                    reverse('logement:paiement', args=[reservation.id]),
                 )
                 self.assertEqual(reservation.statut, 'confirmed')
                 self.assertFalse(reservation.paye)
@@ -594,6 +651,25 @@ class ReservationSecurityTests(TestCase):
                 self.assertEqual(paiement.methode, 'cash')
                 self.assertEqual(paiement.statut, 'pending')
                 self.assertEqual(paiement.montant, reservation.montant_final)
+
+                payment_page = self.client.get(
+                    reverse('logement:paiement', args=[reservation.id])
+                )
+                self.assertEqual(payment_page.status_code, 200)
+                self.assertContains(payment_page, 'SasPay')
+                self.assertContains(payment_page, "Paiement à l'arrivée")
+                self.assertContains(payment_page, 'Orange Money')
+                self.assertContains(payment_page, 'MTN MoMo')
+
+                cash_response = self.client.post(
+                    reverse('logement:paiement', args=[reservation.id]),
+                    {'payment_method': 'cash'},
+                )
+                self.assertEqual(cash_response.status_code, 200)
+                self.assertEqual(
+                    cash_response.json()['redirect_url'],
+                    reverse('logement:confirmation_reservation', args=[reservation.id]),
+                )
                 confirmation = self.client.get(
                     reverse('logement:confirmation_reservation', args=[reservation.id])
                 )
@@ -1267,6 +1343,32 @@ class ReservationListViewTests(TestCase):
             self.client.get(reverse('logement:mes_paiements')),
             'Confirmer le paiement reçu',
         )
+
+    def test_paiement_especes_reste_en_attente_si_la_base_est_verrouillee(self):
+        self.reservation.paye = False
+        self.reservation.save(update_fields=['paye'])
+        paiement = Paiement.objects.create(
+            reservation=self.reservation,
+            montant=self.reservation.montant_final,
+            methode='cash',
+            statut='pending',
+        )
+
+        with mock.patch(
+            'logement.views.Paiement.save',
+            side_effect=OperationalError('database is locked'),
+        ):
+            response = self.client.post(
+                reverse('logement:confirmer_paiement_especes', args=[paiement.pk]),
+                follow=True,
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'La base de données est temporairement occupée')
+        paiement.refresh_from_db()
+        self.reservation.refresh_from_db()
+        self.assertEqual(paiement.statut, 'pending')
+        self.assertFalse(self.reservation.paye)
 
     def test_arrivee_ne_peut_pas_etre_enregistree_hors_dates_du_sejour(self):
         today = timezone.localdate()

@@ -14,16 +14,24 @@ from colocation.models import ColocationAnnonce
 from logement.models import Logement
 
 
-def _trouver_ou_creer_conversation(user, destinataire, annonce_coloc=None, sujet=''):
-    """Une conversation par paire d'utilisateurs (et par annonce de colocation)."""
+def _trouver_ou_creer_conversation(
+    user, destinataire, annonce_coloc=None, annonce_logement=None, sujet=''
+):
+    """Une conversation par paire d'utilisateurs et par annonce, le cas échéant."""
     qs = Conversation.objects.filter(participants=user).filter(participants=destinataire)
     if annonce_coloc is not None:
-        qs = qs.filter(annonce=annonce_coloc)
+        qs = qs.filter(annonce=annonce_coloc, annonce_logement__isnull=True)
+    elif annonce_logement is not None:
+        qs = qs.filter(annonce__isnull=True, annonce_logement=annonce_logement)
     else:
-        qs = qs.filter(annonce__isnull=True)
+        qs = qs.filter(annonce__isnull=True, annonce_logement__isnull=True)
     conversation = qs.first()
     if conversation is None:
-        conversation = Conversation.objects.create(sujet=sujet, annonce=annonce_coloc)
+        conversation = Conversation.objects.create(
+            sujet=sujet,
+            annonce=annonce_coloc,
+            annonce_logement=annonce_logement,
+        )
         ParticipationConversation.objects.get_or_create(conversation=conversation, user=user)
         ParticipationConversation.objects.get_or_create(conversation=conversation, user=destinataire)
     return conversation
@@ -46,6 +54,7 @@ def mes_conversations(request):
         )
     ).select_related(
         'annonce',
+        'annonce_logement',
     ).prefetch_related(
         Prefetch(
             'participants',
@@ -230,7 +239,7 @@ def envoyer_message(request, annonce_id=None, annonce_type=None):
             return redirect(request.META.get('HTTP_REFERER', 'messagerie:mes_conversations'))
 
         try:
-            # Créer ou récupérer la conversation (une par paire, et par annonce de colocation)
+            # Créer ou récupérer la conversation (une par paire et par annonce)
             if annonce and annonce_type == 'colocation':
                 sujet = f"Colocation à {annonce.ville}"
                 if annonce.quartier:
@@ -243,7 +252,7 @@ def envoyer_message(request, annonce_id=None, annonce_type=None):
                 if getattr(annonce, 'quartier', None):
                     sujet += f" - {annonce.quartier}"
                 conversation = _trouver_ou_creer_conversation(
-                    request.user, destinataire, sujet=sujet
+                    request.user, destinataire, annonce_logement=annonce, sujet=sujet
                 )
             else:
                 conversation = _trouver_ou_creer_conversation(request.user, destinataire)

@@ -246,6 +246,9 @@
 
                 <!-- Action principale -->
                 {% if logement.account_type == 'hotel' or logement.account_type == 'residence' %}
+                    <div class="dl-notice">
+                        <p><span aria-hidden="true">ℹ️</span> <strong>{% translate "Réservation à distance" %}</strong><br>{% translate "Réservez en ligne et choisissez un paiement sécurisé via SasPay ou un règlement sur place à votre arrivée. Un compte et une identité vérifiée sont requis." %}</p>
+                    </div>
                     <a href="{% url 'logement:reserver_logement' logement.id %}" class="dl-btn dl-btn--primary">
                         <span aria-hidden="true">🔗</span> {% translate "Réserver maintenant" %}
                     </a>

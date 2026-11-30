@@ -12,7 +12,7 @@ from .views import (
 )
 from .subscription_views import (
     subscribe, unsubscribe, is_subscribed, get_subscriber_count,
-    notifications_list, mark_as_read, unread_notifications_count,
+    notifications_list, mark_as_read, open_notification_listing, unread_notifications_count,
     mark_all_as_read, notifications_api
 )
 
@@ -58,6 +58,7 @@ urlpatterns = [
     path('subscriber-count/<int:user_id>/', get_subscriber_count, name='subscriber_count'),
     path('notifications/', notifications_list, name='notifications'),
     path('notifications/mark-as-read/<int:notification_id>/', mark_as_read, name='mark_notification_as_read'),
+    path('notifications/<int:notification_id>/voir-annonce/', open_notification_listing, name='open_notification_listing'),
     path('notifications/mark-all-as-read/', mark_all_as_read, name='mark_all_notifications_as_read'),
     path('notifications/unread-count/', unread_notifications_count, name='unread_notifications_count'),
     path('api/notifications/', notifications_api, name='notifications_api'),

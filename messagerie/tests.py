@@ -313,7 +313,33 @@ class MessagerieTests(TestCase):
         self.assertEqual(response.status_code, 302)
         conversation = Conversation.objects.filter(participants=self.user1).filter(participants=owner).first()
         self.assertIsNotNone(conversation)
+        self.assertEqual(conversation.annonce_logement, logement)
         self.assertTrue(Message.objects.filter(conversation=conversation, expediteur=self.user1).exists())
+
+        response = self.client.get(reverse('messagerie:conversation_detail', args=[conversation.id]))
+        self.assertContains(response, 'À propos de:')
+        self.assertContains(response, 'Belle maison')
+
+        response = self.client.get(reverse('messagerie:mes_conversations'))
+        self.assertContains(response, 'Belle maison')
+
+        autre_logement = Logement.objects.create(
+            titre='Studio centre-ville',
+            description='Studio lumineux',
+            ville='Abidjan',
+            prix=90000,
+            proprietaire=owner,
+            account_type='individu',
+        )
+        self.client.post(
+            reverse('messagerie:envoyer_message_annonce', args=['logement', autre_logement.id]),
+            {'contenu': 'Bonjour pour le studio.'},
+        )
+        autre_conversation = Conversation.objects.get(
+            participants=self.user1,
+            annonce_logement=autre_logement,
+        )
+        self.assertNotEqual(autre_conversation.id, conversation.id)
 
     def test_detail_logement_uses_internal_message_link(self):
         owner = User.objects.create_user(username='owner', password='pass1234')

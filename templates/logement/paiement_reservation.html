@@ -4,737 +4,543 @@
 {% block title %}{% translate "Paiement" %} - Ivoire Connect{% endblock %}
 
 {% block content %}
-<div class="container mt-5">
-    <div class="row justify-content-center">
-        <div class="col-lg-8">
-            <h1 class="mb-4">{% translate "Paiement de votre réservation" %}</h1>
 
-            <div class="row">
-                <!-- Détails de la réservation (Gauche) -->
-                <div class="col-md-6">
-                    <div class="reservation-summary p-3 bg-light rounded mb-4">
-                        <h5>{% translate "Résumé de votre réservation" %}</h5>
-                        
-                        <div class="summary-item">
-                            <strong>{{ reservation.logement.titre }}</strong>
-                        </div>
-                        
-                        <div class="summary-item mt-2">
-                            <p class="mb-1"><small>{% translate "Client" %}:</small> {{ reservation.client_nom }}</p>
-                            <p class="mb-1"><small>{% translate "Email" %}:</small> {{ reservation.client_email }}</p>
-                            <p class="mb-1"><small>{% translate "Téléphone" %}:</small> {{ reservation.client_telephone }}</p>
-                        </div>
-                        
-                        <div class="summary-item mt-2 border-top pt-2">
-                            <p class="mb-1"><small>{% translate "Arrivée" %}:</small> <strong>{{ reservation.date_arrivee|date:'d/m/Y' }}</strong></p>
-                            <p class="mb-1"><small>{% translate "Départ" %}:</small> <strong>{{ reservation.date_depart|date:'d/m/Y' }}</strong></p>
-                            <p class="mb-1"><small>{% translate "Nombre de nuits" %}:</small> <strong>{{ reservation.nombre_nuits }}</strong></p>
-                        </div>
-                        
-                        <div class="summary-item mt-3 p-2 bg-white rounded border">
-                            <p class="mb-1">
-                                <small>{% translate "Prix par nuit" %}:</small>
-                                <strong class="float-end">{{ reservation.prix_par_nuit|floatformat:0 }} FCFA</strong>
-                            </p>
-                            <p class="mb-1">
-                                <small>{% translate "Sous-total" %}:</small>
-                                <strong class="float-end">{{ reservation.prix_total|floatformat:0 }} FCFA</strong>
-                            </p>
-                            {% if reservation.frais_service > 0 %}
-                                <p class="mb-1">
-                                    <small>{% translate "Frais de service" %}:</small>
-                                    <strong class="float-end">{{ reservation.frais_service|floatformat:0 }} FCFA</strong>
-                                </p>
-                            {% endif %}
-                            {% if reservation.frais_nettoyage_reservation > 0 %}
-                                <p class="mb-1">
-                                    <small>{% translate "Frais de nettoyage" %}:</small>
-                                    <strong class="float-end">{{ reservation.frais_nettoyage_reservation|floatformat:0 }} FCFA</strong>
-                                </p>
-                            {% endif %}
-                            <hr>
-                            <p class="mb-0">
-                                <strong>{% translate "TOTAL" %}:</strong>
-                                <strong class="float-end text-success" style="font-size: 1.3rem;">
-                                    {{ reservation.montant_final|floatformat:0 }} FCFA
-                                </strong>
-                            </p>
-                        </div>
-                    </div>
-                </div>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-                <!-- Formulaire de paiement (Droite) -->
-                <div class="col-md-6">
-                    <div class="payment-form p-3 bg-white rounded border">
-                        <h5 class="mb-3">🔒 {% translate "Sélectionnez votre mode de paiement" %}</h5>
-                        
-                        <form id="payment-form" method="post">
-                            {% csrf_token %}
-                            
-                            <!-- Sélection de la méthode de paiement -->
-                            <div class="payment-methods mb-4">
-                                <div class="payment-method-grid">
-                                    <!-- MOUV -->
-                                    <label class="payment-option">
-                                        <input type="radio" name="payment_method" value="mouv" {% if not reservation.paiement or reservation.paiement.methode == 'mouv' %}checked{% endif %} onclick="updatePaymentMethod('mouv')">
-                                        <div class="method-card mouv">
-                                            <span class="method-icon">🟠</span>
-                                            <span class="method-name">MOUV</span>
-                                        </div>
-                                    </label>
-                                    
-                                    <!-- Orange Money -->
-                                    <label class="payment-option">
-                                        <input type="radio" name="payment_method" value="orange" onclick="updatePaymentMethod('orange')">
-                                        <div class="method-card orange">
-                                            <span class="method-icon">🟠</span>
-                                            <span class="method-name">Orange Money</span>
-                                        </div>
-                                    </label>
-                                    
-                                    <!-- Wave -->
-                                    <label class="payment-option">
-                                        <input type="radio" name="payment_method" value="wave" onclick="updatePaymentMethod('wave')">
-                                        <div class="method-card wave">
-                                            <span class="method-icon">🔵</span>
-                                            <span class="method-name">Wave</span>
-                                        </div>
-                                    </label>
+<div class="pay-page">
 
-                                    <!-- SasPay -->
-                                    <label class="payment-option">
-                                        <input type="radio" name="payment_method" value="saspay" {% if reservation.paiement.methode == 'saspay' %}checked{% endif %} onclick="updatePaymentMethod('saspay')">
-                                        <div class="method-card saspay">
-                                            <span class="method-icon">📱</span>
-                                            <span class="method-name">SasPay</span>
-                                        </div>
-                                    </label>
-                                    
-                                    <!-- Carte bancaire -->
-                                    <label class="payment-option">
-                                        <input type="radio" name="payment_method" value="stripe" onclick="updatePaymentMethod('stripe')">
-                                        <div class="method-card stripe">
-                                            <span class="method-icon">💳</span>
-                                            <span class="method-name">{% translate "Carte bancaire" %}</span>
-                                        </div>
-                                    </label>
-                                    
-                                    <!-- Virement -->
-                                    <label class="payment-option">
-                                        <input type="radio" name="payment_method" value="virement" onclick="updatePaymentMethod('virement')">
-                                        <div class="method-card virement">
-                                            <span class="method-icon">🏦</span>
-                                            <span class="method-name">{% translate "Virement" %}</span>
-                                        </div>
-                                    </label>
-                                    
-                                    <!-- Paiement sur place -->
-                                    <label class="payment-option">
-                                        <input type="radio" name="payment_method" value="cash" onclick="updatePaymentMethod('cash')">
-                                        <div class="method-card cash">
-                                            <span class="method-icon">💵</span>
-                                            <span class="method-name">{% translate "Sur place" %}</span>
-                                        </div>
-                                    </label>
-                                </div>
-                            </div>
-
-                            <!-- Contenu dynamique selon la méthode -->
-                            <div id="payment-content">
-                                <!-- MOUV -->
-                                <div id="method-mouv" class="method-content">
-                                    <div class="alert alert-info">
-                                        <strong>📱 {% translate "Paiement via MOUV" %}</strong><br>
-                                        {% translate "Composez" %} <strong>*111#</strong> {% translate "et entrez le montant de" %} <strong>{{ reservation.montant_final|floatformat:0 }} FCFA</strong>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label class="form-label">{% translate "Numéro MOUV (confirmez)" %}</label>
-                                        <input type="tel" class="form-control" id="mouv_number" name="mouv_number" placeholder="+225 XX XX XX XX">
-                                    </div>
-                                    <button type="submit" class="btn btn-success btn-lg w-100">✓ {% translate "Confirmer le paiement MOUV" %}</button>
-                                </div>
-
-                                <!-- Orange Money -->
-                                <div id="method-orange" class="method-content" style="display:none;">
-                                    <div class="alert alert-info">
-                                        <strong>📱 {% translate "Paiement via Orange Money" %}</strong><br>
-                                        {% translate "Composez" %} <strong>#144#</strong> {% translate "et entrez le montant de" %} <strong>{{ reservation.montant_final|floatformat:0 }} FCFA</strong>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label class="form-label">{% translate "Numéro Orange (confirmez)" %}</label>
-                                        <input type="tel" class="form-control" id="orange_number" name="orange_number" placeholder="+225 XX XX XX XX">
-                                    </div>
-                                    <button type="submit" class="btn btn-success btn-lg w-100">✓ {% translate "Confirmer le paiement Orange Money" %}</button>
-                                </div>
-
-                                <!-- Wave -->
-                                <div id="method-wave" class="method-content" style="display:none;">
-                                    <div class="alert alert-info">
-                                        <strong>🔵 {% translate "Paiement via Wave" %}</strong><br>
-                                        {% translate "Ouvrez l'application Wave et envoyez" %} <strong>{{ reservation.montant_final|floatformat:0 }} FCFA</strong> {% translate "au numéro fourni" %}
-                                    </div>
-                                    <div class="mb-3">
-                                        <label class="form-label">{% translate "Numéro Wave (confirmez)" %}</label>
-                                        <input type="tel" class="form-control" id="wave_number" name="wave_number" placeholder="+225 XX XX XX XX">
-                                    </div>
-                                    <button type="submit" class="btn btn-success btn-lg w-100">✓ {% translate "Confirmer le paiement Wave" %}</button>
-                                </div>
-
-                                <!-- SasPay -->
-                                <div id="method-saspay" class="method-content" style="display:none;">
-                                    <div class="alert alert-info">
-                                        <strong>📱 {% translate "Paiement sécurisé avec SasPay" %}</strong><br>
-                                        {% translate "Payez par Mobile Money ou carte sur la page sécurisée SasPay." %}
-                                    </div>
-                                    <button type="submit" class="btn btn-success btn-lg w-100">
-                                        {% translate "Continuer avec SasPay" %}
-                                    </button>
-                                </div>
-
-                                <!-- Carte Bancaire -->
-                                <div id="method-stripe" class="method-content" style="display:none;">
-                                    <div class="alert alert-warning">
-                                        <strong>💳 {% translate "Paiement par carte bancaire" %}</strong><br>
-                                        {% translate "Entrez les détails de votre carte ci-dessous" %}
-                                    </div>
-                                    <div id="card-element" class="form-control mb-3" style="height: 40px; padding-top: 10px;"></div>
-                                    <div id="card-errors" class="alert alert-danger d-none" role="alert"></div>
-                                    <button type="submit" class="btn btn-success btn-lg w-100">💳 Payer {{ reservation.montant_final|floatformat:0 }} FCFA</button>
-                                </div>
-
-                                <!-- Virement -->
-                                <div id="method-virement" class="method-content" style="display:none;">
-                                    <div class="alert alert-info">
-                                        <strong>🏦 {% translate "Paiement par virement bancaire" %}</strong><br>
-                                        {% translate "Nos coordonnées bancaires vous seront envoyées par email" %}
-                                    </div>
-                                    <div class="mb-3">
-                                        <label class="form-label">{% translate "Email pour recevoir les coordonnées" %}</label>
-                                        <input type="email" class="form-control" id="virement_email" name="virement_email" value="{{ reservation.client_email }}" readonly>
-                                    </div>
-                                    <button type="submit" class="btn btn-success btn-lg w-100">✓ {% translate "Demander les coordonnées bancaires" %}</button>
-                                </div>
-
-                                <!-- Paiement sur place -->
-                                <div id="method-cash" class="method-content" style="display:none;">
-                                    <div class="alert alert-info">
-                                        <strong>💵 {% translate "Paiement à l'arrivée" %}</strong><br>
-                                        {% translate "Vous paierez" %} {{ reservation.montant_final|floatformat:0 }} FCFA {% translate "directement au propriétaire" %}
-                                    </div>
-                                    <div class="mb-3">
-                                        <div class="alert alert-warning">
-                                            {% translate "Une caution de confirmation peut être demandée" %}
-                                        </div>
-                                    </div>
-                                    <button type="submit" class="btn btn-success btn-lg w-100">✓ {% translate "Réserver avec paiement sur place" %}</button>
-                                </div>
-                            </div>
-
-                            <div id="payment-message" class="mt-3"></div>
-                        </form>
-                    </div>
-                </div>
-            </div>
+    <!-- ══════════ EN-TÊTE ══════════ -->
+    <header class="pay-header">
+        <div class="pay-header__stripe" aria-hidden="true"></div>
+        <div class="pay-header__body">
+            <span class="pay-header__icon" aria-hidden="true">🔒</span>
+            <h1>{% translate "Paiement de votre réservation" %}</h1>
         </div>
+    </header>
+
+    <div class="pay-layout">
+
+        <!-- ══════════ RÉSUMÉ (gauche) ══════════ -->
+        <aside class="pay-summary" aria-labelledby="pay-summary-title">
+            <h2 class="pay-card-title" id="pay-summary-title">{% translate "Résumé de votre réservation" %}</h2>
+
+            <p class="pay-property">{{ reservation.logement.titre }}</p>
+
+            <dl class="pay-list">
+                <div><dt>{% translate "Client" %}</dt><dd>{{ reservation.client_nom }}</dd></div>
+                <div><dt>{% translate "Email" %}</dt><dd>{{ reservation.client_email }}</dd></div>
+                <div><dt>{% translate "Téléphone" %}</dt><dd>{{ reservation.client_telephone }}</dd></div>
+            </dl>
+
+            <dl class="pay-list pay-list--divided">
+                <div><dt>{% translate "Arrivée" %}</dt><dd>{{ reservation.date_arrivee|date:'d/m/Y' }}</dd></div>
+                <div><dt>{% translate "Départ" %}</dt><dd>{{ reservation.date_depart|date:'d/m/Y' }}</dd></div>
+                <div><dt>{% translate "Nombre de nuits" %}</dt><dd>{{ reservation.nombre_nuits }}</dd></div>
+            </dl>
+
+            <dl class="pay-prices">
+                <div><dt>{% translate "Prix par nuit" %}</dt><dd>{{ reservation.prix_par_nuit|floatformat:0 }} FCFA</dd></div>
+                <div><dt>{% translate "Sous-total" %}</dt><dd>{{ reservation.prix_total|floatformat:0 }} FCFA</dd></div>
+                {% if reservation.frais_service > 0 %}
+                    <div><dt>{% translate "Frais de service" %}</dt><dd>{{ reservation.frais_service|floatformat:0 }} FCFA</dd></div>
+                {% endif %}
+                {% if reservation.frais_nettoyage_reservation > 0 %}
+                    <div><dt>{% translate "Frais de nettoyage" %}</dt><dd>{{ reservation.frais_nettoyage_reservation|floatformat:0 }} FCFA</dd></div>
+                {% endif %}
+                <div class="pay-prices__total"><dt>{% translate "TOTAL" %}</dt><dd>{{ reservation.montant_final|floatformat:0 }} FCFA</dd></div>
+            </dl>
+        </aside>
+
+        <!-- ══════════ PAIEMENT (droite) ══════════ -->
+        <section class="pay-form" aria-labelledby="pay-form-title">
+            <h2 class="pay-card-title" id="pay-form-title">{% translate "Sélectionnez votre mode de paiement" %}</h2>
+
+            <form id="payment-form" method="post">
+                {% csrf_token %}
+
+                <!-- Choix de la méthode -->
+                <fieldset class="pay-methods">
+                    <legend class="pay-sr-only">{% translate "Sélectionnez votre mode de paiement" %}</legend>
+                    <div class="pay-method-grid">
+
+                        {% if reservation.logement.account_type != 'hotel' and reservation.logement.account_type != 'residence' %}
+                        <label class="pay-option">
+                            <input type="radio" name="payment_method" value="mouv" {% if not reservation.paiement or reservation.paiement.methode == 'mouv' %}checked{% endif %}>
+                            <span class="pay-method">
+                                <span class="pay-method__icon" aria-hidden="true">📱</span>
+                                <span class="pay-method__name">MOUV</span>
+                            </span>
+                        </label>
+
+                        <label class="pay-option">
+                            <input type="radio" name="payment_method" value="orange">
+                            <span class="pay-method">
+                                <span class="pay-method__icon" aria-hidden="true">🟠</span>
+                                <span class="pay-method__name">Orange Money</span>
+                            </span>
+                        </label>
+
+                        <label class="pay-option">
+                            <input type="radio" name="payment_method" value="wave">
+                            <span class="pay-method">
+                                <span class="pay-method__icon" aria-hidden="true">🔵</span>
+                                <span class="pay-method__name">Wave</span>
+                            </span>
+                        </label>
+                        {% endif %}
+
+                        <label class="pay-option">
+                            <input type="radio" name="payment_method" value="saspay" {% if reservation.paiement.methode == 'saspay' or reservation.logement.account_type == 'hotel' or reservation.logement.account_type == 'residence' %}checked{% endif %}>
+                            <span class="pay-method">
+                                <span class="pay-method__icon" aria-hidden="true">📲</span>
+                                <span class="pay-method__name">{% translate "Mobile Money / Carte" %}</span>
+                            </span>
+                        </label>
+
+                        {% if reservation.logement.account_type != 'hotel' and reservation.logement.account_type != 'residence' %}
+                        <label class="pay-option">
+                            <input type="radio" name="payment_method" value="stripe">
+                            <span class="pay-method">
+                                <span class="pay-method__icon" aria-hidden="true">💳</span>
+                                <span class="pay-method__name">{% translate "Carte bancaire" %}</span>
+                            </span>
+                        </label>
+
+                        <label class="pay-option">
+                            <input type="radio" name="payment_method" value="virement">
+                            <span class="pay-method">
+                                <span class="pay-method__icon" aria-hidden="true">🏦</span>
+                                <span class="pay-method__name">{% translate "Virement" %}</span>
+                            </span>
+                        </label>
+                        {% endif %}
+
+                        <label class="pay-option">
+                            <input type="radio" name="payment_method" value="cash">
+                            <span class="pay-method">
+                                <span class="pay-method__icon" aria-hidden="true">💵</span>
+                                <span class="pay-method__name">{% translate "Sur place" %}</span>
+                            </span>
+                        </label>
+                    </div>
+                </fieldset>
+
+                <!-- Contenu selon la méthode choisie -->
+                <div id="payment-content">
+
+                    {% if reservation.logement.account_type != 'hotel' and reservation.logement.account_type != 'residence' %}
+                    <!-- MOUV -->
+                    <div id="method-mouv" class="method-content" hidden>
+                        <div class="pay-note">
+                            <strong>📱 {% translate "Paiement via MOUV" %}</strong><br>
+                            {% translate "Composez" %} <strong>*111#</strong> {% translate "et entrez le montant de" %} <strong>{{ reservation.montant_final|floatformat:0 }} FCFA</strong>
+                        </div>
+                        <div class="pay-field">
+                            <label for="mouv_number">{% translate "Numéro MOUV (confirmez)" %}</label>
+                            <input type="tel" id="mouv_number" name="mouv_number" placeholder="+225 XX XX XX XX" autocomplete="tel">
+                        </div>
+                        <button type="submit" class="pay-btn">✓ {% translate "Confirmer le paiement MOUV" %}</button>
+                    </div>
+
+                    <!-- Orange Money -->
+                    <div id="method-orange" class="method-content" hidden>
+                        <div class="pay-note">
+                            <strong>📱 {% translate "Paiement via Orange Money" %}</strong><br>
+                            {% translate "Composez" %} <strong>#144#</strong> {% translate "et entrez le montant de" %} <strong>{{ reservation.montant_final|floatformat:0 }} FCFA</strong>
+                        </div>
+                        <div class="pay-field">
+                            <label for="orange_number">{% translate "Numéro Orange (confirmez)" %}</label>
+                            <input type="tel" id="orange_number" name="orange_number" placeholder="+225 XX XX XX XX" autocomplete="tel">
+                        </div>
+                        <button type="submit" class="pay-btn">✓ {% translate "Confirmer le paiement Orange Money" %}</button>
+                    </div>
+
+                    <!-- Wave -->
+                    <div id="method-wave" class="method-content" hidden>
+                        <div class="pay-note">
+                            <strong>🔵 {% translate "Paiement via Wave" %}</strong><br>
+                            {% translate "Ouvrez l'application Wave et envoyez" %} <strong>{{ reservation.montant_final|floatformat:0 }} FCFA</strong> {% translate "au numéro fourni" %}
+                        </div>
+                        <div class="pay-field">
+                            <label for="wave_number">{% translate "Numéro Wave (confirmez)" %}</label>
+                            <input type="tel" id="wave_number" name="wave_number" placeholder="+225 XX XX XX XX" autocomplete="tel">
+                        </div>
+                        <button type="submit" class="pay-btn">✓ {% translate "Confirmer le paiement Wave" %}</button>
+                    </div>
+                    {% endif %}
+
+                    <!-- SasPay -->
+                    <div id="method-saspay" class="method-content" hidden>
+                        <div class="pay-note">
+                            <strong>📲 {% translate "Paiement sécurisé avec SasPay" %}</strong><br>
+                            {% translate "Payez par Mobile Money ou carte sur la page sécurisée SasPay. Les opérateurs disponibles, dont Orange Money, Moov/MOUV, MTN MoMo et Wave, dépendent des options proposées pour votre pays." %}
+                        </div>
+                        <button type="submit" class="pay-btn">{% translate "Continuer avec SasPay" %}</button>
+                    </div>
+
+                    {% if reservation.logement.account_type != 'hotel' and reservation.logement.account_type != 'residence' %}
+                    <!-- Carte bancaire -->
+                    <div id="method-stripe" class="method-content" hidden>
+                        <div class="pay-note pay-note--warning">
+                            <strong>💳 {% translate "Paiement par carte bancaire" %}</strong><br>
+                            {% translate "Entrez les détails de votre carte ci-dessous" %}
+                        </div>
+                        <div id="card-element" class="pay-card-element"></div>
+                        <div id="card-errors" class="pay-message pay-message--error" role="alert" hidden></div>
+                        <button type="submit" class="pay-btn">💳 {% blocktranslate with amount=reservation.montant_final|floatformat:0 %}Payer {{ amount }} FCFA{% endblocktranslate %}</button>
+                    </div>
+
+                    <!-- Virement -->
+                    <div id="method-virement" class="method-content" hidden>
+                        <div class="pay-note">
+                            <strong>🏦 {% translate "Paiement par virement bancaire" %}</strong><br>
+                            {% translate "Nos coordonnées bancaires vous seront envoyées par email" %}
+                        </div>
+                        <div class="pay-field">
+                            <label for="virement_email">{% translate "Email pour recevoir les coordonnées" %}</label>
+                            <input type="email" id="virement_email" name="virement_email" value="{{ reservation.client_email }}" readonly>
+                        </div>
+                        <button type="submit" class="pay-btn">✓ {% translate "Demander les coordonnées bancaires" %}</button>
+                    </div>
+                    {% endif %}
+
+                    <!-- Paiement sur place -->
+                    <div id="method-cash" class="method-content" hidden>
+                        <div class="pay-note">
+                            <strong>💵 {% translate "Paiement à l'arrivée" %}</strong><br>
+                            {% translate "Vous paierez" %} {{ reservation.montant_final|floatformat:0 }} FCFA {% translate "directement au propriétaire" %}
+                        </div>
+                        <button type="submit" class="pay-btn">✓ {% translate "Réserver avec paiement sur place" %}</button>
+                    </div>
+                </div>
+
+                <div id="payment-message" role="alert" aria-live="polite"></div>
+            </form>
+        </section>
     </div>
 </div>
 
-<!-- Script Stripe et Paiement -->
+{# Stripe n'est chargé que pour les logements qui proposent le paiement par carte #}
+{% if reservation.logement.account_type != 'hotel' and reservation.logement.account_type != 'residence' %}
 <script src="https://js.stripe.com/v3/"></script>
-<script>
-    // Configuration Stripe (pour la méthode carte bancaire)
-    let stripe = null;
-    let elements = null;
-    let cardElement = null;
+{% endif %}
 
-    // Initialiser Stripe
+{# Textes utilisés par le script (traduits côté serveur, échappés pour JavaScript) #}
+{% translate "Erreur lors du paiement" as txt_payment_error %}
+{% translate "Le serveur a renvoyé une réponse invalide." as txt_invalid_response %}
+{% translate "Le serveur a renvoyé une erreur." as txt_server_error %}
+
+<script>
+(function () {
+    const TEXT = {
+        paymentError: '{{ txt_payment_error|escapejs }}',
+        invalidResponse: '{{ txt_invalid_response|escapejs }}',
+        serverError: '{{ txt_server_error|escapejs }}'
+    };
+    const STRIPE_PUBLIC_KEY = '{{ stripe_public_key|escapejs }}';
+
+    const form = document.getElementById('payment-form');
+    const paymentMessage = document.getElementById('payment-message');
+
+    // ── Carte bancaire (Stripe) ──
+    let stripe = null;
+    let cardElement = null;
+    let cardMounted = false;
+
     function initStripe() {
-        if (!stripe && "{{ stripe_public_key }}") {
-            stripe = Stripe("{{ stripe_public_key }}");
-            elements = stripe.elements();
-            cardElement = elements.create("card");
-            
-            // Gestion des erreurs de saisie
-            cardElement.addEventListener("change", function(event) {
-                const displayError = document.getElementById("card-errors");
-                if (event.error) {
-                    displayError.textContent = event.error.message;
-                    displayError.classList.remove("d-none");
-                } else {
-                    displayError.classList.add("d-none");
-                }
-            });
-        }
+        if (stripe || !STRIPE_PUBLIC_KEY || typeof Stripe === 'undefined') return;
+        stripe = Stripe(STRIPE_PUBLIC_KEY);
+        cardElement = stripe.elements().create('card');
+
+        // Erreurs de saisie de la carte
+        cardElement.addEventListener('change', function (event) {
+            const displayError = document.getElementById('card-errors');
+            if (event.error) {
+                displayError.textContent = event.error.message;
+                displayError.hidden = false;
+            } else {
+                displayError.hidden = true;
+            }
+        });
     }
 
-    // Changer la méthode de paiement
+    // ── Changement de méthode : un seul bloc visible à la fois ──
     function updatePaymentMethod(method) {
-        // Masquer tous les contenus
-        document.querySelectorAll('.method-content').forEach(el => {
-            el.style.display = 'none';
-        });
-        
-        // Afficher le contenu sélectionné
+        document.querySelectorAll('.method-content').forEach(el => { el.hidden = true; });
+
         const methodContent = document.getElementById('method-' + method);
-        if (methodContent) {
-            methodContent.style.display = 'block';
-        }
-        
-        // Initialiser Stripe si nécessaire
+        if (methodContent) methodContent.hidden = false;
+
         if (method === 'stripe') {
             initStripe();
-            setTimeout(() => {
-                if (cardElement && !cardElement._parent) {
-                    cardElement.mount("#card-element");
-                }
-            }, 100);
+            if (cardElement && !cardMounted) {
+                cardElement.mount('#card-element');
+                cardMounted = true;
+            }
         }
     }
+    window.updatePaymentMethod = updatePaymentMethod;
 
-    // Traitement du formulaire
-    document.getElementById("payment-form").addEventListener("submit", async function(e) {
-        e.preventDefault();
-        
-        const paymentMethod = document.querySelector('input[name="payment_method"]:checked').value;
-        const form = this;
-        
-        // Créer un FormData pour envoyer les données
-        const formData = new FormData(form);
-        
+    document.querySelectorAll('input[name="payment_method"]').forEach(radio => {
+        radio.addEventListener('change', () => updatePaymentMethod(radio.value));
+    });
+
+    function showMessage(text) {
+        paymentMessage.className = 'pay-message pay-message--error';
+        paymentMessage.textContent = text;
+    }
+
+    // ── Envoi du paiement au serveur ──
+    form.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        const submitButtons = form.querySelectorAll('button[type="submit"]');
+        submitButtons.forEach(button => { button.disabled = true; });
+        paymentMessage.className = '';
+        paymentMessage.textContent = '';
+
         try {
-            // Envoyer le paiement au serveur
             const response = await fetch(window.location.href, {
                 method: 'POST',
-                body: formData,
-                credentials: 'same-origin',  // Important pour les cookies CSRF
+                body: new FormData(form),
+                credentials: 'same-origin'   // cookies CSRF
             });
-            
-            // Lire le contenu avant de le décoder pour éviter "Unexpected token '<'"
+
+            // On lit le texte d'abord pour éviter « Unexpected token '<' » si le serveur renvoie du HTML
             const responseText = await response.text();
             let data;
             try {
                 data = JSON.parse(responseText);
             } catch (parseError) {
-                throw new Error(
-                    response.ok
-                        ? 'Le serveur a renvoyé une réponse invalide.'
-                        : `Le serveur a renvoyé une erreur HTTP ${response.status}.`
-                );
+                throw new Error(response.ok ? TEXT.invalidResponse : `${TEXT.serverError} (HTTP ${response.status})`);
             }
 
-            if (!response.ok) {
-                throw new Error(data.message || `Erreur HTTP ${response.status}.`);
-            }
-            
+            if (!response.ok) throw new Error(data.message || `${TEXT.serverError} (HTTP ${response.status})`);
+
             if (data.success) {
-                document.getElementById("payment-message").innerHTML = 
-                    '<div class="alert alert-success">✅ ' + data.message + '</div>';
-                // Rediriger après 2 secondes
-                setTimeout(() => {
-                    window.location.href = data.redirect_url || '/';
-                }, 2000);
+                window.location.assign(data.redirect_url || '/');
             } else {
-                document.getElementById("payment-message").innerHTML = 
-                    '<div class="alert alert-danger">❌ ' + data.message + '</div>';
+                showMessage(data.message);
+                submitButtons.forEach(button => { button.disabled = false; });
             }
         } catch (error) {
             console.error('Erreur:', error);
-            document.getElementById("payment-message").innerHTML = 
-                '<div class="alert alert-danger">❌ {% translate "Erreur lors du paiement" %}: ' + error.message + '</div>';
+            showMessage(`${TEXT.paymentError} : ${error.message}`);
+            submitButtons.forEach(button => { button.disabled = false; });
         }
     });
 
-    // Initialiser avec la première méthode
-    document.addEventListener('DOMContentLoaded', function() {
-        const selectedMethod = document.querySelector('input[name="payment_method"]:checked');
-        updatePaymentMethod(selectedMethod ? selectedMethod.value : 'mouv');
+    // ── Méthode affichée au chargement ──
+    document.addEventListener('DOMContentLoaded', function () {
+        const selected = document.querySelector('input[name="payment_method"]:checked');
+        updatePaymentMethod(selected ? selected.value : 'saspay');
     });
+})();
 </script>
 
 <style>
-    /* Styles pour les méthodes de paiement */
-    .payment-method-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-        gap: 12px;
-        margin-bottom: 20px;
-    }
+    /* ══════════════════════════════════════════════
+       Paiement d'une réservation — Ivoire Connect
+       Palette Côte d'Ivoire : orange · blanc · vert
+       Plan : 1 Base · 2 En-tête · 3 Résumé · 4 Méthodes · 5 Formulaires · 6 Responsive
+    ══════════════════════════════════════════════ */
 
-    .payment-option {
-        display: flex;
-        align-items: center;
-    }
+    /* ── 1. Base ── */
+    .pay-page {
+        --ci-orange: #F77F00;
+        --ci-orange-hover: #FF9122;
+        --ci-orange-soft: #FFF1E0;
+        --ci-orange-text: #8A4300;
+        --ci-green: #009E60;
+        --ci-green-deep: #0B5D3B;
+        --ci-green-soft: #E6F4EC;
+        --ci-ink: #10231A;
+        --ci-muted: #5B6B62;
+        --ci-line: #DCE5DF;
+        --ci-bg: #F3F7F4;
+        --ci-white: #FFFFFF;
+        --ci-danger: #B3261E;
+        --ci-danger-soft: #FDF1F1;
 
-    .payment-option input[type="radio"] {
-        display: none;
-    }
-
-    .method-card {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        padding: 15px;
-        border: 2px solid #e0e0e0;
-        border-radius: 8px;
-        cursor: pointer;
-        transition: all 0.3s ease;
-        background: #f9f9f9;
-    }
-
-    .payment-option input[type="radio"]:checked + .method-card {
-        border-color: #28a745;
-        background: #e8f5e9;
-        box-shadow: 0 0 8px rgba(40, 167, 69, 0.3);
-    }
-
-    .method-icon {
-        font-size: 24px;
-        margin-bottom: 5px;
-    }
-
-    .method-name {
-        font-size: 12px;
-        font-weight: 600;
-        text-align: center;
-        color: #333;
-    }
-
-    .method-content {
-        animation: fadeIn 0.3s ease;
-    }
-
-    @keyframes fadeIn {
-        from {
-            opacity: 0;
-            transform: translateY(-10px);
-        }
-        to {
-            opacity: 1;
-            transform: translateY(0);
-        }
-    }
-
-    .alert {
-        border-radius: 6px;
-        padding: 12px;
-        margin-bottom: 15px;
-    }
-
-    .alert-info {
-        background-color: #e3f2fd;
-        border: 1px solid #90caf9;
-        color: #1565c0;
-    }
-
-    .alert-warning {
-        background-color: #fff3e0;
-        border: 1px solid #ffe0b2;
-        color: #e65100;
-    }
-
-    .alert-danger {
-        background-color: #ffebee;
-        border: 1px solid #ef9a9a;
-        color: #b71c1c;
-    }
-
-    .alert-success {
-        background-color: #e8f5e9;
-        border: 1px solid #a5d6a7;
-        color: #2e7d32;
-    }
-
-    .btn-success {
-        background-color: #28a745;
-        border-color: #28a745;
-        font-weight: 600;
-    }
-
-    .btn-success:hover {
-        background-color: #218838;
-        border-color: #1e7e34;
-    }
-
-    .btn-success:disabled {
-        background-color: #6c757d;
-        border-color: #6c757d;
-        opacity: 0.65;
-        cursor: not-allowed;
-    }
-</style>
-
-<style>
-    .container {
-        max-width: 1200px;
+        max-width: 1050px;
         margin: 0 auto;
-        padding: 0 var(--spacing-lg);
+        padding: 2rem 1.25rem 3.5rem;
+        background: var(--ci-bg);
+        color: var(--ci-ink);
+        font: 400 15px/1.5 'Figtree', system-ui, sans-serif;
     }
 
-    .mt-5 {
-        margin-top: var(--spacing-2xl);
+    .pay-page *, .pay-page *::before, .pay-page *::after { box-sizing: border-box; }
+    .pay-page :where(h1, h2, p, dl, dd, fieldset) { margin: 0; padding: 0; }
+    .pay-page :focus-visible { outline: 3px solid var(--ci-orange); outline-offset: 2px; }
+    .pay-page [hidden] { display: none !important; }
+
+    .pay-sr-only {
+        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+        overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
     }
 
-    .mb-4 {
-        margin-bottom: var(--spacing-lg);
+    /* ── 2. En-tête ── */
+    .pay-header { margin-bottom: 1.5rem; overflow: hidden; border-radius: 18px; background: var(--ci-green-deep); color: var(--ci-white); }
+
+    .pay-header__stripe {
+        height: 8px;
+        background: linear-gradient(90deg, var(--ci-orange) 0 33.33%, #E9EFEB 33.33% 66.66%, var(--ci-green) 66.66% 100%);
     }
 
-    h1 {
-        font-size: 2rem;
-        font-weight: 700;
-        color: var(--color-dark);
+    .pay-header__body { display: flex; align-items: center; gap: 16px; padding: 1.4rem 1.6rem 1.5rem; }
+
+    .pay-header__icon {
+        display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+        width: 52px; height: 52px; border-radius: 50%; background: var(--ci-orange); font-size: 1.5rem;
     }
 
-    .row {
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: var(--spacing-xl);
+    .pay-header h1 {
+        font: 700 clamp(1.4rem, 3.5vw, 1.9rem)/1.2 'Bricolage Grotesque', 'Figtree', sans-serif;
+        letter-spacing: -.01em; color: var(--ci-white);
     }
 
-    @media (min-width: 768px) {
-        .row {
-            grid-template-columns: repeat(2, 1fr);
-        }
+    /* ── Mise en page : résumé à gauche, paiement à droite ── */
+    .pay-layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.5rem; align-items: start; }
+
+    .pay-summary,
+    .pay-form {
+        padding: 1.5rem;
+        border: 1px solid var(--ci-line);
+        border-radius: 16px;
+        background: var(--ci-white);
     }
 
-    .col-lg-8 {
-        width: 100%;
-        margin: 0 auto;
+    .pay-card-title {
+        margin-bottom: 1rem; padding-left: 12px;
+        border-left: 4px solid var(--ci-orange);
+        font: 700 1.2rem/1.3 'Bricolage Grotesque', 'Figtree', sans-serif;
+        color: var(--ci-green-deep);
     }
 
-    @media (min-width: 992px) {
-        .col-lg-8 {
-            max-width: 900px;
-        }
+    /* ── 3. Résumé ── */
+    .pay-summary { position: sticky; top: 24px; }
+
+    .pay-property { margin-bottom: 0.9rem; font: 700 1.1rem/1.3 'Bricolage Grotesque', 'Figtree', sans-serif; }
+
+    .pay-list { display: grid; gap: 6px; margin-bottom: 0.9rem; }
+    .pay-list--divided { padding-top: 0.9rem; border-top: 1px solid var(--ci-line); }
+    .pay-list div { display: flex; justify-content: space-between; gap: 12px; }
+    .pay-list dt { color: var(--ci-muted); }
+    .pay-list dd { font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+
+    .pay-prices { padding: 1rem; border-radius: 12px; background: var(--ci-green-soft); }
+    .pay-prices div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+    .pay-prices dt { color: var(--ci-muted); }
+    .pay-prices dd { font-weight: 600; white-space: nowrap; }
+
+    .pay-prices__total { margin-top: 8px; padding-top: 10px !important; border-top: 1px solid #BFE0CE; }
+    .pay-prices__total dt { color: var(--ci-ink); font-weight: 700; }
+    .pay-prices__total dd { font: 700 1.4rem/1.2 'Bricolage Grotesque', 'Figtree', sans-serif; color: var(--ci-green-deep); }
+
+    /* ── 4. Choix de la méthode ── */
+    .pay-methods { border: 0; min-width: 0; margin-bottom: 1.25rem; }
+    .pay-method-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+
+    .pay-option { display: block; position: relative; cursor: pointer; }
+
+    /* Le bouton radio reste accessible au clavier : masqué visuellement, pas supprimé */
+    .pay-option input[type="radio"] {
+        position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none;
     }
 
-    .col-md-6 {
-        width: 100%;
-    }
-
-    /* Résumé de réservation */
-    .reservation-summary {
-        background: white;
-        border-radius: 12px;
-        padding: var(--spacing-xl);
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-        border-left: 4px solid var(--color-primary);
-    }
-
-    .reservation-summary h5 {
-        font-size: 1.2rem;
-        font-weight: 700;
-        margin-bottom: var(--spacing-lg);
-        color: var(--color-dark);
-    }
-
-    .summary-item {
-        margin-bottom: var(--spacing-md);
-    }
-
-    .summary-item small {
-        color: var(--color-secondary);
-    }
-
-    .summary-item strong {
-        color: var(--color-dark);
-    }
-
-    .summary-item p {
-        margin-bottom: var(--spacing-sm);
-    }
-
-    .border-top {
-        border-top: 1px solid var(--color-light);
-    }
-
-    .pt-2 {
-        padding-top: var(--spacing-sm);
-    }
-
-    .bg-white {
-        background-color: white;
-    }
-
-    .bg-light {
-        background-color: var(--color-light);
-    }
-
-    .p-2 {
-        padding: var(--spacing-sm);
-    }
-
-    .p-3 {
-        padding: var(--spacing-md);
-    }
-
-    .mt-2 {
-        margin-top: var(--spacing-sm);
-    }
-
-    .mt-3 {
-        margin-top: var(--spacing-md);
-    }
-
-    .border {
-        border: 1px solid var(--color-light);
-    }
-
-    .rounded {
-        border-radius: 8px;
-    }
-
-    .text-success {
-        color: var(--color-success);
-    }
-
-    /* Formulaire de paiement */
-    .payment-form {
-        background: white;
-        border-radius: 12px;
-        padding: var(--spacing-xl);
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-    }
-
-    .payment-form h5 {
-        font-size: 1.2rem;
-        font-weight: 700;
-        margin-bottom: var(--spacing-lg);
-        color: var(--color-dark);
-    }
-
-    .form-control {
-        width: 100%;
-        padding: var(--spacing-md);
-        border: 2px solid var(--color-light);
-        border-radius: 8px;
-        font-size: 1rem;
-        transition: all var(--transition-base);
-    }
-
-    .form-control:focus {
-        outline: none;
-        border-color: var(--color-primary);
-        box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.1);
-    }
-
-    .form-control[readonly] {
-        background-color: var(--color-light);
-        cursor: not-allowed;
-    }
-
-    .form-label {
-        display: block;
-        margin-bottom: var(--spacing-sm);
-        font-weight: 600;
-        color: var(--color-dark);
-    }
-
-    .mb-3 {
-        margin-bottom: var(--spacing-md);
-    }
-
-    #card-element {
-        border: 2px solid var(--color-light);
-        border-radius: 8px;
-        background-color: white;
-        padding: var(--spacing-md) !important;
-    }
-
-    /* Bouton paiement */
-    .btn {
-        display: inline-block;
-        padding: var(--spacing-md) var(--spacing-lg);
-        border-radius: 8px;
-        text-decoration: none;
-        font-weight: 600;
-        transition: all var(--transition-base);
-        border: none;
-        cursor: pointer;
-        width: 100%;
+    .pay-method {
+        position: relative;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+        height: 100%; min-height: 88px; padding: 0.8rem 0.5rem;
+        border: 2px solid var(--ci-line); border-radius: 14px; background: var(--ci-white);
         text-align: center;
+        transition: border-color .15s ease, background-color .15s ease;
     }
 
-    .btn-success {
-        background-color: var(--color-success);
-        color: white;
+    .pay-option:hover .pay-method { border-color: #9FB3A7; }
+
+    .pay-option input[type="radio"]:focus-visible + .pay-method { outline: 3px solid var(--ci-orange); outline-offset: 2px; }
+
+    /* Sélectionné : bordure verte, fond vert clair et coche (pas seulement la couleur) */
+    .pay-option input[type="radio"]:checked + .pay-method { border-color: var(--ci-green); background: var(--ci-green-soft); }
+
+    .pay-method::after {
+        content: '✓';
+        position: absolute; top: 6px; right: 6px;
+        display: flex; align-items: center; justify-content: center;
+        width: 20px; height: 20px; border-radius: 50%;
+        background: var(--ci-green); color: var(--ci-white); font-size: 12px; font-weight: 700;
+        opacity: 0; transform: scale(0.6);
+        transition: opacity .15s ease, transform .15s ease;
+    }
+    .pay-option input[type="radio"]:checked + .pay-method::after { opacity: 1; transform: scale(1); }
+
+    .pay-method__icon { font-size: 1.6rem; line-height: 1; }
+    .pay-method__name { font-size: 14px; font-weight: 600; line-height: 1.25; }
+
+    /* ── 5. Formulaires, messages et boutons ── */
+    .method-content { animation: payIn .25s ease; }
+    @keyframes payIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+    .pay-note {
+        margin-bottom: 1rem; padding: 0.85rem 1rem;
+        border: 1px solid #BFE0CE; border-left: 4px solid var(--ci-green);
+        border-radius: 12px; background: var(--ci-green-soft); color: var(--ci-green-deep);
+        line-height: 1.55;
+    }
+    .pay-note--warning { border-color: #F6D9B0; border-left-color: var(--ci-orange); background: var(--ci-orange-soft); color: #6F3A00; }
+
+    .pay-field { margin-bottom: 1rem; }
+    .pay-field label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; }
+
+    .pay-field input,
+    .pay-card-element {
+        width: 100%; min-height: 46px; padding: 0.65rem 0.85rem;
+        border: 1.5px solid #CBD6CE; border-radius: 10px; background: var(--ci-white);
+        color: var(--ci-ink); font: inherit;
+        transition: border-color .15s ease, box-shadow .15s ease;
     }
 
-    .btn-success:hover:not(:disabled) {
-        background-color: #20c997;
-        transform: translateY(-2px);
-        box-shadow: 0 6px 20px rgba(40, 167, 69, 0.3);
+    .pay-field input:hover { border-color: #9FB3A7; }
+    .pay-field input:focus { outline: none; border-color: var(--ci-green); box-shadow: 0 0 0 3px rgba(0, 158, 96, 0.2); }
+    .pay-field input[readonly] { background: #EEF3EF; color: var(--ci-muted); cursor: not-allowed; }
+
+    .pay-card-element { margin-bottom: 1rem; padding-top: 0.85rem; }
+
+    .pay-message { margin-top: 1rem; padding: 0.75rem 1rem; border: 1px solid transparent; border-radius: 12px; }
+    .pay-message--error { background: var(--ci-danger-soft); border-color: #F0CACA; color: #8F1D17; }
+    #card-errors { margin: 0 0 1rem; }
+
+    .pay-btn {
+        display: flex; align-items: center; justify-content: center; gap: 8px;
+        width: 100%; min-height: 52px; padding: 0.75rem 1.25rem;
+        border: 0; border-radius: 12px;
+        background: var(--ci-orange); color: var(--ci-ink);
+        font: 600 16px 'Figtree', sans-serif; text-align: center; cursor: pointer;
+        transition: background-color .15s ease, transform .1s ease;
+    }
+    .pay-btn:hover:not(:disabled) { background: var(--ci-orange-hover); transform: translateY(-1px); }
+    .pay-btn:disabled { background: #D6DDD9; color: var(--ci-muted); cursor: not-allowed; }
+
+    /* ── 6. Responsive ── */
+    @media (max-width: 860px) {
+        .pay-layout { grid-template-columns: 1fr; }
+        .pay-summary { position: static; }
     }
 
-    .btn-success:disabled {
-        opacity: 0.6;
-        cursor: not-allowed;
+    @media (max-width: 560px) {
+        .pay-page { padding: 1rem 0.75rem 2.5rem; }
+        .pay-header__body { padding: 1.1rem 1.1rem 1.25rem; gap: 12px; }
+        .pay-summary, .pay-form { padding: 1.1rem; }
+        .pay-method-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
-    .btn-lg {
-        padding: var(--spacing-lg) var(--spacing-xl);
-        font-size: 1rem;
-    }
-
-    .w-100 {
-        width: 100%;
-    }
-
-    /* Alertes */
-    .alert {
-        padding: var(--spacing-md) var(--spacing-lg);
-        border-radius: 8px;
-        margin-bottom: var(--spacing-md);
-    }
-
-    .alert-danger {
-        background-color: #f8d7da;
-        border: 1px solid #f5c6cb;
-        color: #721c24;
-    }
-
-    .d-none {
-        display: none;
-    }
-
-    .alert {
-        border: 1px solid transparent;
-    }
-
-    /* Messages */
-    #payment-message {
-        margin-top: var(--spacing-lg);
-    }
-
-    .text-center {
-        text-align: center;
-    }
-
-    .text-muted {
-        color: var(--color-secondary);
-    }
-
-    .small {
-        font-size: 0.875rem;
-    }
-
-    .float-end {
-        float: right;
-    }
-
-    .mt-4 {
-        margin-top: var(--spacing-lg);
-    }
-
-    /* Responsive */
-    @media (max-width: 768px) {
-        h1 {
-            font-size: 1.5rem;
-        }
-
-        .row {
-            grid-template-columns: 1fr;
-        }
+    @media (prefers-reduced-motion: reduce) {
+        .pay-page * { transition: none !important; }
+        .method-content { animation: none; }
+        .pay-btn:hover:not(:disabled) { transform: none; }
     }
 </style>
 {% endblock %}

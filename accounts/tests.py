@@ -705,6 +705,62 @@ class AccountActivationTests(TestCase):
         notification.refresh_from_db()
         self.assertTrue(notification.is_read)
 
+    def test_open_listing_from_notification_marks_it_read_and_redirects(self):
+        recipient = User.objects.create_user(
+            username='listing_notification_reader',
+            email='listing.notification.reader@example.com',
+            password='StrongPassword123!',
+        )
+        notification = Notification.objects.create(
+            recipient=recipient,
+            notification_type='new_listing',
+            title='Nouvelle annonce',
+            message='Une annonce est disponible',
+            related_listing_id=123,
+        )
+        self.client.force_login(recipient)
+
+        response = self.client.post(
+            reverse('accounts:open_notification_listing', args=[notification.id])
+        )
+
+        self.assertRedirects(
+            response,
+            reverse('logement:detail_logement', args=[123]),
+            fetch_redirect_response=False,
+        )
+        notification.refresh_from_db()
+        self.assertTrue(notification.is_read)
+        self.assertIsNotNone(notification.read_at)
+
+    def test_cannot_open_another_users_notification_listing(self):
+        recipient = User.objects.create_user(
+            username='listing_notification_owner',
+            email='listing.notification.owner@example.com',
+            password='StrongPassword123!',
+        )
+        other_user = User.objects.create_user(
+            username='listing_notification_other',
+            email='listing.notification.other@example.com',
+            password='StrongPassword123!',
+        )
+        notification = Notification.objects.create(
+            recipient=recipient,
+            notification_type='new_listing',
+            title='Nouvelle annonce',
+            message='Une annonce est disponible',
+            related_listing_id=123,
+        )
+        self.client.force_login(other_user)
+
+        response = self.client.post(
+            reverse('accounts:open_notification_listing', args=[notification.id])
+        )
+
+        self.assertEqual(response.status_code, 404)
+        notification.refresh_from_db()
+        self.assertFalse(notification.is_read)
+
     def test_authentication_does_not_activate_pending_account_with_valid_credentials(self):
         user = User.objects.create_user(
             username='thales_test',

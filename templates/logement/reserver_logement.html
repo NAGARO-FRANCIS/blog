@@ -360,6 +360,71 @@
     line-height: 1.5;
   }
 
+  .rb-howto {
+    margin: 1.25rem 1.75rem 0;
+    padding: 1.1rem 1.2rem;
+    background: #F8FAF8;
+    border: 1px solid var(--ci-line);
+    border-radius: 14px;
+  }
+
+  .rb-howto-title {
+    margin-bottom: 0.85rem;
+    color: var(--ci-ink);
+    font-family: 'Bricolage Grotesque', sans-serif;
+    font-size: 1.05rem;
+    font-weight: 700;
+  }
+
+  .rb-howto-list {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+
+  .rb-howto-item {
+    min-width: 0;
+    padding: 0.85rem;
+    background: var(--ci-white);
+    border: 1px solid #E5ECE7;
+    border-radius: 10px;
+  }
+
+  .rb-howto-number {
+    display: inline-flex;
+    width: 25px;
+    height: 25px;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 0.55rem;
+    border-radius: 50%;
+    background: var(--ci-green-soft);
+    color: var(--ci-green-deep);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .rb-howto-item strong {
+    display: block;
+    margin-bottom: 0.3rem;
+    color: var(--ci-ink);
+    font-size: 13px;
+  }
+
+  .rb-howto-item p {
+    color: var(--ci-muted);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .rb-howto-note {
+    margin-top: 0.8rem;
+    color: var(--ci-muted);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
   .rb-btn-primary {
     width: 100%;
     padding: 0.95rem 1.5rem;
@@ -447,6 +512,11 @@
     .rb-page * { transition: none !important; }
     .rb-btn-primary:hover { transform: none; }
   }
+
+  @media (max-width: 620px) {
+    .rb-howto { margin: 1rem 1rem 0; }
+    .rb-howto-list { grid-template-columns: 1fr; }
+  }
 </style>
 
 <div class="rb-page">
@@ -531,6 +601,28 @@
             <p class="rb-form-subtitle">{% translate "Remplissez les informations ci-dessous pour confirmer votre réservation" %}</p>
           </div>
         </div>
+
+        <section class="rb-howto" aria-labelledby="rb-howto-title">
+          <h2 class="rb-howto-title" id="rb-howto-title">{% translate "Comment se déroule votre réservation ?" %}</h2>
+          <ol class="rb-howto-list">
+            <li class="rb-howto-item">
+              <span class="rb-howto-number" aria-hidden="true">1</span>
+              <strong>{% translate "Choisissez votre séjour" %}</strong>
+              <p>{% translate "Indiquez vos dates, le nombre de voyageurs et vos coordonnées." %}</p>
+            </li>
+            <li class="rb-howto-item">
+              <span class="rb-howto-number" aria-hidden="true">2</span>
+              <strong>{% translate "Confirmez en ligne" %}</strong>
+              <p>{% translate "La disponibilité est vérifiée avant l’enregistrement de votre réservation." %}</p>
+            </li>
+            <li class="rb-howto-item">
+              <span class="rb-howto-number" aria-hidden="true">3</span>
+              <strong>{% translate "Choisissez votre mode de paiement" %}</strong>
+              <p>{% translate "Payez en ligne via SasPay ou choisissez le règlement sur place à votre arrivée." %}</p>
+            </li>
+          </ol>
+          <p class="rb-howto-note">{% translate "La réservation nécessite un compte connecté et une identité vérifiée. Après l’envoi du formulaire, vous pourrez choisir votre mode de paiement." %}</p>
+        </section>
 
         <form method="post">
           {% csrf_token %}
@@ -638,7 +730,7 @@
 
           <div class="rb-actions">
             <div class="rb-payment-note">
-              💵 {% translate "Réservez en ligne et payez directement à l'hôtel ou à la résidence à votre arrivée. Aucun paiement ne vous sera demandé maintenant." %}
+              🔒 {% translate "Après vérification des disponibilités, vous pourrez payer en ligne avec SasPay ou régler directement à l'hôtel ou à la résidence à votre arrivée." %}
             </div>
             <button type="submit" class="rb-btn-primary">
               {% translate "Confirmer la réservation" %}
@@ -651,7 +743,7 @@
 
           <div class="rb-trust">
             <span class="rb-trust-item"><span aria-hidden="true">🔒</span> {% translate "Réservation sécurisée" %}</span>
-            <span class="rb-trust-item"><span aria-hidden="true">💵</span> {% translate "Paiement à l'arrivée" %}</span>
+            <span class="rb-trust-item"><span aria-hidden="true">📱</span> {% translate "Paiement en ligne ou sur place" %}</span>
             <span class="rb-trust-item"><span aria-hidden="true">✓</span> {% translate "Annulation flexible" %}</span>
             <span class="rb-trust-item"><span aria-hidden="true">📧</span> {% translate "Confirmation immédiate" %}</span>
           </div>
