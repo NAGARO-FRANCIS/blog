@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load i18n static %}
+{% load i18n static l10n %}
 
 {% block title %}{{ logement.titre }} — Ivoire Connect{% endblock %}
 {% block extra_css %}{{ block.super }}{% if map_location %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endif %}{% endblock %}
@@ -82,8 +82,8 @@
                         id="listing-location-map"
                         class="dl-location-map"
                         data-title="{{ logement.titre }}"
-                        data-lat="{{ map_location.lat }}"
-                        data-lng="{{ map_location.lng }}"
+                        data-lat="{{ map_location.lat|unlocalize }}"
+                        data-lng="{{ map_location.lng|unlocalize }}"
                         role="region"
                         aria-label="{% translate 'Carte interactive de l’emplacement du logement' %}"
                     ></div>
@@ -385,6 +385,7 @@
                 </div>
 
                 <!-- Propriétaire -->
+                {% if logement.proprietaire %}
                 <div class="dl-card__owner">
                     <div class="dl-owner__avatar" aria-hidden="true">
                         {{ logement.proprietaire.first_name|slice:":1"|upper }}{{ logement.proprietaire.last_name|slice:":1"|upper }}
@@ -394,6 +395,7 @@
                         <p class="dl-owner__label">{% translate "Propriétaire" %}</p>
                     </div>
                 </div>
+                {% endif %}
 
                 <!-- Statistiques -->
                 {% if reservations_count %}

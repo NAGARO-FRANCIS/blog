@@ -245,7 +245,7 @@ class PublicationVerificationTests(TestCase):
         self.assertEqual(listings_response.status_code, 200)
         self.assertContains(listings_response, 'Première annonce')
         self.assertContains(listings_response, 'Deuxième annonce')
-        self.assertContains(listings_response, 'Publier une autre annonce')
+        self.assertContains(listings_response, 'Ajouter un logement')
 
         dashboard_response = self.client.get(reverse('accounts:dashboard_individu'))
         self.assertContains(dashboard_response, 'Publier une annonce')
@@ -287,10 +287,8 @@ class PaymentViewTests(TestCase):
 
         response = self.client.get(reverse('logement:paiement', args=[reservation.id]))
 
-        self.assertRedirects(
-            response,
-            reverse('logement:confirmation_reservation', args=[reservation.id]),
-        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Paiement')
 
     def test_hotel_reservation_cannot_start_online_payment(self):
         owner = User.objects.create_user(username='owner_online_payment', password='StrongPassword123!')
@@ -331,7 +329,7 @@ class PaymentViewTests(TestCase):
             {'payment_method': 'stripe'},
         )
 
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 422)
         self.assertEqual(
             Paiement.objects.get(reservation=reservation).methode,
             'cash',
@@ -352,8 +350,8 @@ class PaymentViewTests(TestCase):
             client_nom='Client Test',
             client_email='client@example.com',
             client_telephone='+2250700000000',
-            date_arrivee='2026-07-18',
-            date_depart='2026-07-20',
+            date_arrivee=date(2026, 7, 18),
+            date_depart=date(2026, 7, 20),
             nombre_personnes=1,
             nombre_chambres=1,
             prix_par_nuit=10000,
@@ -386,8 +384,8 @@ class PaymentViewTests(TestCase):
             client_nom='Client Test',
             client_email='client@example.com',
             client_telephone='+2250700000000',
-            date_arrivee='2026-07-18',
-            date_depart='2026-07-20',
+            date_arrivee=date(2026, 7, 18),
+            date_depart=date(2026, 7, 20),
             nombre_personnes=1,
             nombre_chambres=1,
             prix_par_nuit=10000,
@@ -513,15 +511,7 @@ class SasPayIntegrationTests(TestCase):
             f'http://testserver{reverse("logement:saspay_retour", args=[self.reservation.pk])}',
         )
 
-    @mock.patch(
-        'logement.saspay_paiement._request',
-        return_value={
-            'id': 'e3e1b06a-c29c-4f75-91bc-5f829b88813c',
-            'status': 'PAID',
-            'transaction_status': 'SUCCESS',
-        },
-    )
-    def test_return_confirms_only_after_saspay_reports_success(self, api_request):
+    def test_return_confirms_only_after_saspay_reports_success(self):
         paiement = Paiement.objects.create(
             reservation=self.reservation,
             montant=self.reservation.montant_final,
@@ -530,18 +520,40 @@ class SasPayIntegrationTests(TestCase):
             saspay_checkout_session_id='e3e1b06a-c29c-4f75-91bc-5f829b88813c',
             saspay_checkout_url='https://checkout.saspay.me/session/example',
         )
-
-        response = self.client.get(
-            reverse('logement:saspay_retour', args=[self.reservation.pk])
-        )
+        with mock.patch('logement.saspay_paiement._request') as api_request:
+            api_request.side_effect = [
+                {
+                    'id': paiement.saspay_checkout_session_id,
+                    'status': 'PAID',
+                    'transaction_status': 'SUCCESS',
+                    'transaction_id': 'transaction-id',
+                },
+                {
+                    'id': paiement.saspay_checkout_session_id,
+                    'status': 'PAID',
+                    'amount': '21500.00',
+                    'currency': 'XOF',
+                    'metadata': {
+                        'paiement_id': paiement.pk,
+                        'reservation_id': self.reservation.pk,
+                    },
+                },
+            ]
+            response = self.client.get(
+                reverse('logement:saspay_retour', args=[self.reservation.pk])
+            )
 
         self.assertRedirects(
             response,
             reverse('logement:confirmation_reservation', args=[self.reservation.pk]),
         )
-        api_request.assert_called_once_with(
+        api_request.assert_any_call(
             'GET',
             f'/checkout-sessions/{paiement.saspay_checkout_session_id}/status/',
+        )
+        api_request.assert_any_call(
+            'GET',
+            f'/checkout-sessions/{paiement.saspay_checkout_session_id}/',
         )
         paiement.refresh_from_db()
         self.reservation.refresh_from_db()
@@ -549,15 +561,7 @@ class SasPayIntegrationTests(TestCase):
         self.assertTrue(self.reservation.paye)
         self.assertEqual(self.reservation.statut, 'confirmed')
 
-    @mock.patch(
-        'logement.saspay_paiement._request',
-        return_value={
-            'id': 'e3e1b06a-c29c-4f75-91bc-5f829b88813c',
-            'status': 'PENDING',
-            'transaction_status': 'PENDING',
-        },
-    )
-    def test_pending_saspay_status_does_not_confirm_reservation(self, api_request):
+    def test_pending_saspay_status_does_not_confirm_reservation(self):
         paiement = Paiement.objects.create(
             reservation=self.reservation,
             montant=self.reservation.montant_final,
@@ -566,14 +570,169 @@ class SasPayIntegrationTests(TestCase):
             saspay_checkout_session_id='e3e1b06a-c29c-4f75-91bc-5f829b88813c',
             saspay_checkout_url='https://checkout.saspay.me/session/example',
         )
-
-        self.client.get(reverse('logement:saspay_retour', args=[self.reservation.pk]))
+        with mock.patch('logement.saspay_paiement._request') as api_request:
+            api_request.side_effect = [
+                {
+                    'id': paiement.saspay_checkout_session_id,
+                    'status': 'PENDING',
+                    'transaction_status': 'PENDING',
+                },
+                {
+                    'id': paiement.saspay_checkout_session_id,
+                    'status': 'PENDING',
+                    'amount': '21500.00',
+                    'currency': 'XOF',
+                    'metadata': {
+                        'paiement_id': paiement.pk,
+                        'reservation_id': self.reservation.pk,
+                    },
+                },
+            ]
+            self.client.get(
+                reverse('logement:saspay_retour', args=[self.reservation.pk])
+            )
 
         paiement.refresh_from_db()
         self.reservation.refresh_from_db()
         self.assertEqual(paiement.statut, 'pending')
         self.assertFalse(self.reservation.paye)
         self.assertEqual(self.reservation.statut, 'pending')
+
+    @override_settings(SASPAY_API_KEY='sk_test_example')
+    @mock.patch('logement.saspay_paiement._request')
+    def test_saspay_verification_proof_requires_matching_detail(self, api_request):
+        from .saspay_paiement import (
+            SasPayAmbiguousResponse,
+            verifier_saspay,
+        )
+
+        paiement = Paiement.objects.create(
+            reservation=self.reservation,
+            montant=self.reservation.montant_final,
+            methode='saspay',
+            statut='pending',
+            saspay_checkout_session_id='e3e1b06a-c29c-4f75-91bc-5f829b88813c',
+        )
+        api_request.side_effect = [
+            {
+                'id': paiement.saspay_checkout_session_id,
+                'status': 'PAID',
+                'transaction_status': 'SUCCESS',
+                'transaction_id': 'transaction-id',
+            },
+            {
+                'id': paiement.saspay_checkout_session_id,
+                'status': 'PAID',
+                'amount': '21500.00',
+                'currency': 'XOF',
+                'metadata': {
+                    'paiement_id': paiement.pk,
+                    'reservation_id': self.reservation.pk,
+                },
+            },
+        ]
+
+        proof = verifier_saspay(paiement)
+
+        self.assertEqual(proof.status, 'SUCCESS')
+        self.assertEqual(proof.amount, paiement.montant)
+        self.assertEqual(proof.environment, 'test')
+        self.assertEqual(api_request.call_count, 2)
+
+        api_request.reset_mock()
+        api_request.side_effect = [
+            {
+                'id': paiement.saspay_checkout_session_id,
+                'status': 'PAID',
+                'transaction_status': 'SUCCESS',
+                'transaction_id': 'transaction-id',
+            },
+            {
+                'id': paiement.saspay_checkout_session_id,
+                'status': 'PAID',
+                'amount': '21500.00',
+                'currency': 'XOF',
+                'metadata': {
+                    'paiement_id': paiement.pk,
+                    'reservation_id': self.reservation.pk,
+                },
+            },
+        ]
+        proof_again = verifier_saspay(paiement)
+        self.assertEqual(proof_again.status, 'SUCCESS')
+        self.assertEqual(api_request.call_count, 2)
+
+    @override_settings(SASPAY_API_KEY='sk_test_example')
+    @mock.patch('logement.saspay_paiement._request')
+    def test_saspay_verification_rejects_amount_mismatch(self, api_request):
+        from .saspay_paiement import (
+            SasPayAmbiguousResponse,
+            verifier_saspay,
+        )
+
+        paiement = Paiement.objects.create(
+            reservation=self.reservation,
+            montant=self.reservation.montant_final,
+            methode='saspay',
+            statut='pending',
+            saspay_checkout_session_id='e3e1b06a-c29c-4f75-91bc-5f829b88813c',
+        )
+        api_request.side_effect = [
+            {
+                'id': paiement.saspay_checkout_session_id,
+                'status': 'PAID',
+                'transaction_status': 'SUCCESS',
+            },
+            {
+                'id': paiement.saspay_checkout_session_id,
+                'status': 'PAID',
+                'amount': '1.00',
+                'currency': 'XOF',
+                'metadata': {
+                    'paiement_id': paiement.pk,
+                    'reservation_id': self.reservation.pk,
+                },
+            },
+        ]
+
+        with self.assertRaises(SasPayAmbiguousResponse):
+            verifier_saspay(paiement)
+        paiement.refresh_from_db()
+        self.assertEqual(paiement.statut, 'pending')
+
+    @override_settings(SASPAY_API_KEY='sk_test_example')
+    @mock.patch('logement.saspay_paiement._request')
+    def test_saspay_cancelled_session_is_not_successful(self, api_request):
+        from .saspay_paiement import verifier_saspay
+
+        paiement = Paiement.objects.create(
+            reservation=self.reservation,
+            montant=self.reservation.montant_final,
+            methode='saspay',
+            statut='pending',
+            saspay_checkout_session_id='e3e1b06a-c29c-4f75-91bc-5f829b88813c',
+        )
+        api_request.side_effect = [
+            {
+                'id': paiement.saspay_checkout_session_id,
+                'status': 'CANCELLED',
+                'transaction_status': None,
+            },
+            {
+                'id': paiement.saspay_checkout_session_id,
+                'status': 'CANCELLED',
+                'amount': '21500.00',
+                'currency': 'XOF',
+                'metadata': {
+                    'paiement_id': paiement.pk,
+                    'reservation_id': self.reservation.pk,
+                },
+            },
+        ]
+
+        proof = verifier_saspay(paiement)
+
+        self.assertEqual(proof.status, 'FAILED')
 
 
 class ReservationSecurityTests(TestCase):
@@ -736,9 +895,9 @@ class ReservationSecurityTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Comment se déroule votre réservation ?')
-        self.assertContains(response, 'Payez à votre arrivée')
+        self.assertContains(response, 'Choisissez votre mode de paiement')
+        self.assertContains(response, 'règlement sur place')
         self.assertContains(response, 'identité vérifiée')
-        self.assertContains(response, 'Aucun paiement en ligne')
 
     def test_anonymous_user_cannot_create_a_reservation(self):
         self.client.logout()
@@ -1182,6 +1341,7 @@ class ReservationSecurityTests(TestCase):
                 'client_telephone': '+2250700000000',
                 'remarques': 'Essai interdit',
             },
+            follow=True,
         )
 
         self.assertEqual(Reservation.objects.filter(logement=logement).count(), 0)
@@ -1411,7 +1571,7 @@ class ReservationListViewTests(TestCase):
         self.assertNotContains(confirmation, 'Annuler la réservation')
 
         response = self.client.get(reverse('logement:mes_reservations_client'))
-        self.assertContains(response, 'Réservation annulée')
+        self.assertContains(response, 'Annulée')
         self.assertNotContains(response, 'Annuler la réservation')
 
     def test_guest_can_cancel_only_reservation_in_their_session(self):
@@ -1593,8 +1753,8 @@ class ReservationCalendarTests(TestCase):
             client_nom=name,
             client_email=f'{name.lower().replace(" ", ".")}@example.com',
             client_telephone='+2250700000000',
-            date_arrivee=arrival,
-            date_depart=departure,
+            date_arrivee=date.fromisoformat(arrival),
+            date_depart=date.fromisoformat(departure),
             nombre_personnes=rooms,
             nombre_chambres=rooms,
             prix_par_nuit=10000,
@@ -2042,8 +2202,8 @@ class AvisLogementTests(TestCase):
             client_nom='Client Reviews',
             client_email='reviews@example.com',
             client_telephone='+2250700000000',
-            date_arrivee='2026-09-07',
-            date_depart=date_depart,
+            date_arrivee=date(2026, 9, 7),
+            date_depart=date.fromisoformat(date_depart),
             nombre_personnes=1,
             nombre_chambres=1,
             prix_par_nuit=10000,

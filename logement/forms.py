@@ -65,7 +65,7 @@ class InvitationEmployeInscriptionForm(UserCreationForm):
         user.is_active = True
         if commit:
             user.save()
-            profile, _ = Profile.objects.get_or_create(
+            profile, created = Profile.objects.get_or_create(
                 user=user,
                 defaults={
                     'ville': self.cleaned_data['ville'],

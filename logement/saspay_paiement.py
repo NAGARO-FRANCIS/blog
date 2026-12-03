@@ -1,5 +1,7 @@
 """SasPay hosted checkout and authoritative payment-status verification."""
 import json
+from dataclasses import dataclass
+from decimal import Decimal
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -28,6 +30,24 @@ class SasPayAPIError(SasPayError):
         self.status_code = status_code
 
 
+class SasPayAmbiguousResponse(SasPayError):
+    """SasPay returned incomplete or internally inconsistent verification data."""
+
+
+@dataclass(frozen=True)
+class SasPayVerificationProof:
+    session_id: str
+    transaction_id: str | None
+    transaction_reference: str | None
+    status: str
+    amount: Decimal
+    currency: str
+    reservation_id: int
+    paiement_id: int
+    environment: str
+    verified_at: object
+
+
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, request, response, code, message, headers, new_url):
         return None
@@ -41,10 +61,22 @@ def _request(method, path, payload=None):
     configured = getattr(settings, 'SASPAY_API_BASE_URL', '').strip()
     if api_key.startswith('sk_test_'):
         base_url = 'https://sandbox-api.saspay.me/api/v1'
-    elif configured:
-        base_url = configured.rstrip('/')
-    else:
+        if configured and configured.rstrip('/') != 'https://sandbox-api.saspay.me/api/v1':
+            raise SasPayAPIError(
+                'sk_test_ key must use the SasPay sandbox API URL',
+                status_code=401,
+            )
+    elif api_key.startswith('sk_live_'):
         base_url = 'https://api.saspay.me/api/v1'
+        if configured and configured.rstrip('/') not in (
+            'https://api.saspay.me/api/v1',
+        ):
+            raise SasPayAPIError(
+                'sk_live_ key must use the SasPay production API URL',
+                status_code=401,
+            )
+    else:
+        raise SasPayAPIError('SasPay API key prefix is invalid')
 
     body = json.dumps(payload).encode('utf-8') if payload is not None else None
     request = Request(
@@ -161,11 +193,21 @@ def appliquer_statut(paiement_id, transaction_status):
 
 def verifier_statut(paiement):
     """Fetch SasPay's current session status before updating local payment state."""
-    if paiement.statut in ('completed', 'refunded'):
-        return paiement
     if not paiement.saspay_checkout_session_id:
         raise SasPayAPIError('No SasPay checkout session is stored')
 
+    proof = verifier_saspay(paiement)
+    if proof.status == 'SUCCESS':
+        return appliquer_statut(paiement.pk, 'SUCCESS')
+    if proof.status == 'FAILED':
+        return appliquer_statut(paiement.pk, 'FAILED')
+    if proof.status == 'PENDING':
+        return paiement
+    return paiement
+
+
+def verifier_saspay(paiement):
+    """Verify session status and detail, and return an accounting-safe proof."""
     data = _request(
         'GET',
         f'/checkout-sessions/{paiement.saspay_checkout_session_id}/status/',
@@ -173,7 +215,104 @@ def verifier_statut(paiement):
     if data.get('id') != paiement.saspay_checkout_session_id:
         raise SasPayAPIError('SasPay checkout session ID did not match')
 
+    detail = _request(
+        'GET',
+        f'/checkout-sessions/{paiement.saspay_checkout_session_id}/',
+    )
+    if detail.get('id') != paiement.saspay_checkout_session_id:
+        raise SasPayAmbiguousResponse(
+            'SasPay session detail ID did not match the status response'
+        )
+
+    session_status = data.get('status')
+    detail_session_status = detail.get('status')
     transaction_status = data.get('transaction_status')
-    if transaction_status not in ('SUCCESS', 'FAILED'):
-        return paiement
-    return appliquer_statut(paiement.pk, transaction_status)
+    if session_status not in ('PAID', 'PENDING', 'EXPIRED', 'CANCELLED'):
+        raise SasPayAmbiguousResponse('Unknown SasPay session status')
+    if detail_session_status not in ('PAID', 'PENDING', 'EXPIRED', 'CANCELLED'):
+        raise SasPayAmbiguousResponse('Unknown SasPay detail session status')
+    if detail_session_status != session_status:
+        raise SasPayAmbiguousResponse(
+            'SasPay status and detail responses are inconsistent'
+        )
+
+    if session_status == 'PAID':
+        if transaction_status != 'SUCCESS':
+            raise SasPayAmbiguousResponse(
+                'Paid session has no documented successful transaction status'
+            )
+        verified_status = 'SUCCESS'
+    elif session_status == 'PENDING':
+        if transaction_status not in ('PENDING', None):
+            raise SasPayAmbiguousResponse(
+                'Pending session has an inconsistent transaction status'
+            )
+        verified_status = 'PENDING'
+    elif session_status in ('EXPIRED', 'CANCELLED'):
+        if transaction_status == 'SUCCESS':
+            raise SasPayAmbiguousResponse(
+                'Cancelled or expired session conflicts with a successful transaction'
+            )
+        verified_status = 'FAILED'
+    else:
+        raise SasPayAmbiguousResponse('SasPay verification is ambiguous')
+
+    detail_amount = detail.get('amount')
+    detail_currency = detail.get('currency')
+    metadata = detail.get('metadata')
+    if not isinstance(detail_amount, str):
+        raise SasPayAmbiguousResponse('SasPay did not return a session amount')
+    if not isinstance(detail_currency, str) or not detail_currency:
+        raise SasPayAmbiguousResponse('SasPay did not return a session currency')
+    if not isinstance(metadata, dict):
+        raise SasPayAmbiguousResponse('SasPay did not return session metadata')
+
+    try:
+        provider_amount = Decimal(detail_amount)
+        local_amount = Decimal(format(paiement.montant, '.2f'))
+    except (ArithmeticError, ValueError):
+        raise SasPayAmbiguousResponse('SasPay returned an invalid amount')
+
+    if provider_amount != local_amount:
+        raise SasPayAmbiguousResponse(
+            'SasPay confirmed amount differs from the local reservation payment'
+        )
+    if detail_currency != 'XOF':
+        raise SasPayAmbiguousResponse('SasPay session currency was unexpected')
+
+    try:
+        provider_paiement_id = int(metadata.get('paiement_id'))
+        provider_reservation_id = int(metadata.get('reservation_id'))
+    except (TypeError, ValueError):
+        raise SasPayAmbiguousResponse(
+            'SasPay session metadata does not contain local identifiers'
+        )
+    if provider_paiement_id != paiement.pk:
+        raise SasPayAmbiguousResponse(
+            'SasPay paiement_id metadata differs from the local payment'
+        )
+    if provider_reservation_id != paiement.reservation_id:
+        raise SasPayAmbiguousResponse(
+            'SasPay reservation_id metadata differs from the local reservation'
+        )
+
+    api_key = getattr(settings, 'SASPAY_API_KEY', '').strip()
+    if api_key.startswith('sk_test_'):
+        environment = 'test'
+    elif api_key.startswith('sk_live_'):
+        environment = 'live'
+    else:
+        raise SasPayAPIError('SasPay API key prefix is invalid')
+
+    return SasPayVerificationProof(
+        session_id=paiement.saspay_checkout_session_id,
+        transaction_id=data.get('transaction_id'),
+        transaction_reference=data.get('transaction_reference'),
+        status=verified_status,
+        amount=provider_amount,
+        currency=detail_currency,
+        reservation_id=paiement.reservation_id,
+        paiement_id=paiement.pk,
+        environment=environment,
+        verified_at=timezone.now(),
+    )
