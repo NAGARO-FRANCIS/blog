@@ -91,6 +91,7 @@ INSTALLED_APPS = [
     'messagerie',
     'accounts',
     'adminpanel',
+    'finance',
 ]
 
 MIDDLEWARE = [
