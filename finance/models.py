@@ -130,6 +130,16 @@ class TransactionFinanciere(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        permissions = [
+            (
+                'access_ivoire_finance',
+                'Can access the Ivoire Finance control center',
+            ),
+            (
+                'manage_ivoire_finance_access',
+                'Can manage Ivoire Finance access grants',
+            ),
+        ]
         indexes = [
             models.Index(fields=['status', 'environment', 'created_at'], name='finance_tx_status_env_dt_idx'),
             models.Index(fields=['source', 'status', 'created_at'], name='finance_tx_src_status_dt_idx'),

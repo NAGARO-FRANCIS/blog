@@ -1,0 +1,30 @@
+{% extends 'financepanel/base.html' %}
+
+{% block title %}{{ title }} - Ivoire Finance{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+    <div><h1>{{ title }}</h1><p>{{ description }}</p></div>
+</header>
+<section class="panel">
+    <div class="table-wrap">
+        <table>
+            <thead><tr>{% for header in headers %}<th scope="col">{{ header }}</th>{% endfor %}</tr></thead>
+            <tbody>
+                {% for row in rows %}
+                    <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+                {% empty %}
+                    <tr><td class="empty-row" colspan="{{ headers|length }}">{{ empty_message }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.paginator.num_pages > 1 %}
+        <nav class="pagination" aria-label="Pagination">
+            {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}">← Précédent</a>{% else %}<span></span>{% endif %}
+            <span>Page {{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">Suivant →</a>{% endif %}
+        </nav>
+    {% endif %}
+</section>
+{% endblock %}

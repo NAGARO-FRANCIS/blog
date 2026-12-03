@@ -237,6 +237,18 @@ def build_finance_dashboard(
         'environment',
         'currency',
     )
+    commission_source_totals = {
+        (
+            row['environment'],
+            row['currency'],
+            row['payment__financial_transaction__source'],
+        ): row['amount'] or ZERO
+        for row in commissions.values(
+            'environment',
+            'currency',
+            'payment__financial_transaction__source',
+        ).annotate(amount=Sum('commission_amount'))
+    }
     revenue_totals = {
         (row['environment'], row['currency']): row
         for row in revenues.values('environment', 'currency').annotate(
@@ -349,6 +361,25 @@ def build_finance_dashboard(
                 (selected_environment, selected_currency),
                 ZERO,
             ),
+            'commission_breakdown': [
+                {
+                    'source': source or '',
+                    'amount': amount,
+                }
+                for (commission_environment, commission_currency, source), amount
+                in sorted(
+                    commission_source_totals.items(),
+                    key=lambda item: (
+                        item[0][0],
+                        item[0][1],
+                        item[0][2] or '',
+                    ),
+                )
+                if (
+                    commission_environment == selected_environment
+                    and commission_currency == selected_currency
+                )
+            ],
             'partner_share': transaction_totals_for_key.get('partner') or ZERO,
             'accounted_refunds': refund_totals_for_key.get('amount') or ZERO,
             'platform_refunds': refund_totals_for_key.get('platform') or ZERO,

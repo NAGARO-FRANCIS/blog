@@ -6,7 +6,6 @@ from threading import Barrier, Thread
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
 from django.db import (
     DatabaseError,
@@ -927,97 +926,26 @@ class FinanceDashboardServiceTestCase(RefundFixtureMixin, TestCase):
         self.assertNotIn('expenses', data['summaries'][0])
 
 
-class FinanceDashboardAccessTestCase(TestCase):
+class LegacyFinanceRouteAccessTestCase(TestCase):
     def setUp(self):
         self.url = reverse('adminpanel:finance')
-        self.permission = Permission.objects.get(
-            content_type__app_label='finance',
-            codename='view_transactionfinanciere',
-        )
 
     def test_anonymous_user_is_redirected(self):
         response = self.client.get(self.url)
 
         self.assertEqual(response.status_code, 302)
 
-    def test_regular_user_is_denied_even_with_finance_permission(self):
-        user = get_user_model().objects.create_user(
-            username='finance-ordinary-user',
+    def test_legacy_route_does_not_grant_superusers_implicit_access(self):
+        user = get_user_model().objects.create_superuser(
+            username='finance-legacy-superuser',
+            email='finance-legacy@example.test',
             password='test-password',
         )
-        user.user_permissions.add(self.permission)
         self.client.force_login(user)
 
         response = self.client.get(self.url)
 
-        self.assertEqual(response.status_code, 302)
-
-    def test_staff_without_finance_permission_is_denied(self):
-        staff_user = get_user_model().objects.create_user(
-            username='finance-staff-without-permission',
-            password='test-password',
-            is_staff=True,
-        )
-        self.client.force_login(staff_user)
-
-        response = self.client.get(self.url)
-
         self.assertEqual(response.status_code, 403)
-
-    def test_finance_permission_allows_staff_to_open_dashboard(self):
-        staff_user = get_user_model().objects.create_user(
-            username='finance-authorized-staff',
-            password='test-password',
-            is_staff=True,
-        )
-        staff_user.user_permissions.add(self.permission)
-        self.client.force_login(staff_user)
-
-        response = self.client.get(
-            self.url,
-            {'period': 'today', 'environment': 'live'},
-        )
-
-        self.assertEqual(response.status_code, 200)
-
-    @override_settings(SASPAY_API_KEY='sk_live_example', DEBUG=False)
-    def test_finance_table_does_not_render_customer_personal_data(self):
-        customer = get_user_model().objects.create_user(
-            username='private-customer',
-            email='private-customer@example.test',
-            password='test-password',
-        )
-        staff_user = get_user_model().objects.create_user(
-            username='finance-private-data-reviewer',
-            password='test-password',
-            is_staff=True,
-        )
-        staff_user.user_permissions.add(self.permission)
-        self._create_dashboard_transaction(customer)
-        self.client.force_login(staff_user)
-
-        response = self.client.get(
-            self.url,
-            {'period': 'today', 'environment': 'live', 'currency': 'XOF'},
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, customer.email)
-        self.assertNotContains(response, customer.username)
-
-    def _create_dashboard_transaction(self, customer):
-        TransactionFinanciere.objects.create(
-            source=TransactionFinanciere.Source.OTHER,
-            gross_amount=Decimal('500.00'),
-            ivoire_connect_amount=Decimal('100.00'),
-            partner_amount=Decimal('400.00'),
-            currency='XOF',
-            payment_method=TransactionFinanciere.PaymentMethod.OTHER,
-            status=TransactionFinanciere.Status.CONFIRMED,
-            environment='live',
-            confirmed_at=timezone.now(),
-            user=customer,
-        )
 
 
 @override_settings(SASPAY_API_KEY='sk_live_example', DEBUG=False)

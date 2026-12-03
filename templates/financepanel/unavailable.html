@@ -1,0 +1,10 @@
+{% extends 'financepanel/base.html' %}
+
+{% block title %}{{ title }} - Ivoire Finance{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+    <div><h1>{{ title }}</h1><p>Cette donnée n’est pas disponible de manière fiable dans le modèle financier actuel.</p></div>
+</header>
+<section class="notice" role="status">{{ message }}</section>
+{% endblock %}

@@ -502,7 +502,6 @@
             <div class="menu-title">{% translate "Gestion" %}</div>
             <a href="{% url 'adminpanel:hotels_residences' %}"><span class="menu-icon" aria-hidden="true">🏨</span>{% translate "Hôtels & Résidences" %}</a>
             <a href="{% url 'adminpanel:reservations' %}"><span class="menu-icon" aria-hidden="true">📅</span>{% translate "Réservations" %}</a>
-            <a href="{% url 'adminpanel:finance' %}"><span class="menu-icon" aria-hidden="true">💰</span>{% translate "Finance" %}</a>
             <a href="{% url 'adminpanel:verifications' %}"><span class="menu-icon" aria-hidden="true">🪪</span>{% translate "Vérifications" %}</a>
             <a href="{% url 'adminpanel:avis' %}"><span class="menu-icon" aria-hidden="true">⭐</span>{% translate "Avis" %}</a>
             <a href="{% url 'adminpanel:signalements' %}"><span class="menu-icon" aria-hidden="true">🚨</span>{% translate "Signalements" %}</a>
@@ -543,10 +542,8 @@
                 <div class="stat-card"><div><div class="stat-label">{% translate "Réservations" %}</div><div class="stat-value">{{ total_reservations }}</div></div><div class="stat-icon" aria-hidden="true">📅</div></div>
             </div>
 
-            {# ── Finance ── #}
+            {# ── Indicateurs administratifs ── #}
             <div class="stats-grid">
-                <div class="stat-card"><div><div class="stat-label">{% translate "Paiements" %}</div><div class="stat-value">{{ total_paiements }}</div></div><div class="stat-icon" aria-hidden="true">💳</div></div>
-                <div class="stat-card"><div><div class="stat-label">{% translate "Revenus encaissés" %}</div><div class="stat-value">{{ revenus|floatformat:0 }} <span class="stat-unit">FCFA</span></div></div><div class="stat-icon" aria-hidden="true">💰</div></div>
                 <div class="stat-card"><div><div class="stat-label">{% translate "Établissements" %}</div><div class="stat-value">{{ total_etablissements }}</div></div><div class="stat-icon" aria-hidden="true">🏨</div></div>
                 <div class="stat-card"><div><div class="stat-label">{% translate "Profils vérifiés" %}</div><div class="stat-value">{{ profils_verifies }}</div></div><div class="stat-icon" aria-hidden="true">✅</div></div>
             </div>
@@ -579,13 +576,6 @@
                     <span class="count-badge{% if not documents_en_attente %} is-zero{% endif %}">{{ documents_en_attente }}</span>
                 </a>
 
-                <a class="action-card" href="{% url 'adminpanel:finance' %}">
-                    <div>
-                        <h3>{% translate "Paiements" %}</h3>
-                        <p>{% translate "Paiements en attente" %}</p>
-                    </div>
-                    <span class="count-badge{% if not paiements_pending %} is-zero{% endif %}">{{ paiements_pending }}</span>
-                </a>
             </div>
 
             {# ── Activité récente ── #}
@@ -633,26 +623,6 @@
                     {% endfor %}
                 </section>
             </div>
-
-            {# ── Paiements ── #}
-            <section class="panel panel--spaced">
-                <div class="panel-header">
-                    <h2><span aria-hidden="true">💰</span> {% translate "Derniers paiements" %}</h2>
-                    <a href="{% url 'adminpanel:finance' %}">{% translate "Voir tout" %}</a>
-                </div>
-
-                {% for paiement in derniers_paiements %}
-                    <div class="list-item">
-                        <div class="item-main">
-                            <strong>{{ paiement.reservation.logement.titre }}</strong>
-                            <span>{{ paiement.montant|floatformat:0 }} FCFA · {{ paiement.get_methode_display }}</span>
-                        </div>
-                        <span class="badge {{ paiement.statut }}">{{ paiement.get_statut_display }}</span>
-                    </div>
-                {% empty %}
-                    <p class="list-empty">{% translate "Aucun paiement enregistré." %}</p>
-                {% endfor %}
-            </section>
 
             {# ── Résumé ── #}
             <section class="panel panel--spaced">

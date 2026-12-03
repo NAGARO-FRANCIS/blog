@@ -32,6 +32,7 @@ urlpatterns = [
     path('messagerie/', include('messagerie.urls')),
     path('accounts/', include('accounts.urls')),
     path("admin-ivoire/", include("adminpanel.urls")),
+    path('ivoire-finance/', include('financepanel.urls')),
 ]
 
 # Servir les fichiers media en développement

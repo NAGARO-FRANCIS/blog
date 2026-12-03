@@ -18,7 +18,6 @@
             <div class="menu-title">{% translate "Gestion" %}</div>
             <a href="{% url 'adminpanel:hotels_residences' %}"{% if active_section == 'hotels_residences' or active_section == 'establishment_review' %} class="active" aria-current="page"{% endif %}><span class="menu-icon" aria-hidden="true">🏨</span>{% translate "Hôtels & Résidences" %}</a>
             <a href="{% url 'adminpanel:reservations' %}"{% if active_section == 'reservations' %} class="active" aria-current="page"{% endif %}><span class="menu-icon" aria-hidden="true">📅</span>{% translate "Réservations" %}</a>
-            <a href="{% url 'adminpanel:finance' %}"{% if active_section == 'finance' %} class="active" aria-current="page"{% endif %}><span class="menu-icon" aria-hidden="true">💰</span>{% translate "Finance" %}</a>
             <a href="{% url 'adminpanel:verifications' %}"{% if active_section == 'verifications' or active_section == 'verification_dossier' %} class="active" aria-current="page"{% endif %}><span class="menu-icon" aria-hidden="true">🪪</span>{% translate "Vérifications" %}</a>
             <a href="{% url 'adminpanel:avis' %}"{% if active_section == 'avis' %} class="active" aria-current="page"{% endif %}><span class="menu-icon" aria-hidden="true">⭐</span>{% translate "Avis" %}</a>
             <a href="{% url 'adminpanel:signalements' %}"{% if active_section == 'signalements' %} class="active" aria-current="page"{% endif %}><span class="menu-icon" aria-hidden="true">🚨</span>{% translate "Signalements" %}</a>
@@ -342,21 +341,6 @@
                         <td>{{ item.montant_final }} FCFA</td><td><span class="badge {{ item.statut }}">{{ item.get_statut_display }}</span></td><td>{{ item.created_at|date:"d/m/Y H:i" }}</td>
                     </tr>{% empty %}<tr><td colspan="6" class="empty-state">{% translate "Aucune réservation enregistrée." %}</td></tr>{% endfor %}</tbody>
                 </table></div>
-            {% elif active_section == 'finance' %}
-                <div class="stats-grid">
-                    <div class="stat-card"><div><div class="stat-label">{% translate "Paiements enregistrés" %}</div><div class="stat-value">{{ paiements_total }}</div></div><div class="stat-icon" aria-hidden="true">💳</div></div>
-                    <div class="stat-card stat-card--success"><div><div class="stat-label">{% translate "Revenus encaissés" %}</div><div class="stat-value">{{ revenus_total }} <span class="stat-unit">FCFA</span></div></div><div class="stat-icon" aria-hidden="true">💰</div></div>
-                    <div class="stat-card stat-card--warning"><div><div class="stat-label">{% translate "En attente" %}</div><div class="stat-value">{{ paiements_en_attente }}</div></div><div class="stat-icon" aria-hidden="true">⏳</div></div>
-                </div>
-                <div class="table-panel panel--spaced"><table>
-                    <caption class="sr-only">{% translate "Paiements" %}</caption>
-                    <thead><tr><th>{% translate "Référence" %}</th><th>{% translate "Client" %}</th><th>{% translate "Montant" %}</th><th>{% translate "Méthode" %}</th><th>{% translate "Statut" %}</th><th>{% translate "Créé le" %}</th></tr></thead>
-                    <tbody>{% for item in items %}<tr>
-                        <td><strong>{{ item.reservation.logement.titre }}</strong><br><small>#{{ item.reservation_id }}</small></td>
-                        <td>{{ item.reservation.client_user.get_full_name|default:item.reservation.client_nom }}</td>
-                        <td>{{ item.montant }} FCFA</td><td>{{ item.get_methode_display }}</td><td><span class="badge {{ item.statut }}">{{ item.get_statut_display }}</span></td><td>{{ item.created_at|date:"d/m/Y H:i" }}</td>
-                    </tr>{% empty %}<tr><td colspan="6" class="empty-state">{% translate "Aucun paiement enregistré." %}</td></tr>{% endfor %}</tbody>
-                </table></div>
             {% elif active_section == 'avis' %}
                 <div class="stats-grid">
                     <div class="stat-card"><div><div class="stat-label">{% translate "Avis publiés" %}</div><div class="stat-value">{{ avis_total }}</div></div><div class="stat-icon" aria-hidden="true">⭐</div></div>
@@ -400,7 +384,6 @@
                     <div class="stat-card"><div><div class="stat-label">{% translate "Logements" %}</div><div class="stat-value">{{ total_logements }}</div></div><div class="stat-icon" aria-hidden="true">🏠</div></div>
                     <div class="stat-card"><div><div class="stat-label">{% translate "Colocations" %}</div><div class="stat-value">{{ total_colocations }}</div></div><div class="stat-icon" aria-hidden="true">🤝</div></div>
                     <div class="stat-card"><div><div class="stat-label">{% translate "Réservations" %}</div><div class="stat-value">{{ total_reservations }}</div></div><div class="stat-icon" aria-hidden="true">📅</div></div>
-                    <div class="stat-card"><div><div class="stat-label">{% translate "Paiements" %}</div><div class="stat-value">{{ total_paiements }}</div></div><div class="stat-icon" aria-hidden="true">💳</div></div>
                     <div class="stat-card"><div><div class="stat-label">{% translate "Avis" %}</div><div class="stat-value">{{ total_avis }}</div></div><div class="stat-icon" aria-hidden="true">⭐</div></div>
                     <div class="stat-card"><div><div class="stat-label">{% translate "Signalements" %}</div><div class="stat-value">{{ total_signalements }}</div></div><div class="stat-icon" aria-hidden="true">🚨</div></div>
                 </div>
@@ -418,13 +401,6 @@
                             <p>{% translate "Nombre créé chaque mois" %}</p>
                             <div class="statistics-chart-frame">
                                 <canvas id="statistics-growth-chart" role="img" aria-label="{% translate 'Courbe des inscriptions et réservations par mois' %}"></canvas>
-                            </div>
-                        </article>
-                        <article class="statistics-chart-card">
-                            <h3>{% translate "Revenus encaissés" %}</h3>
-                            <p>{% translate "Paiements complétés, par mois" %}</p>
-                            <div class="statistics-chart-frame">
-                                <canvas id="statistics-revenue-chart" role="img" aria-label="{% translate 'Histogramme des revenus mensuels' %}"></canvas>
                             </div>
                         </article>
                         <article class="statistics-chart-card">
@@ -538,43 +514,6 @@
                         ]
                     },
                     options: commonOptions
-                });
-            }
-
-            const revenueCanvas = document.getElementById('statistics-revenue-chart');
-            if (revenueCanvas) {
-                new Chart(revenueCanvas, {
-                    type: 'bar',
-                    data: {
-                        labels: data.months,
-                        datasets: [{
-                            label: '{% translate "Revenus (FCFA)" %}',
-                            data: data.revenue.map(Number),
-                            backgroundColor: colors.green,
-                            borderRadius: 6
-                        }]
-                    },
-                    options: {
-                        ...commonOptions,
-                        plugins: {
-                            ...commonOptions.plugins,
-                            tooltip: {
-                                ...commonOptions.plugins.tooltip,
-                                callbacks: {
-                                    label: context => `${Number(context.parsed.y).toLocaleString('fr-FR')} FCFA`
-                                }
-                            }
-                        },
-                        scales: {
-                            ...commonOptions.scales,
-                            y: {
-                                ...commonOptions.scales.y,
-                                ticks: {
-                                    callback: value => Number(value).toLocaleString('fr-FR')
-                                }
-                            }
-                        }
-                    }
                 });
             }
 

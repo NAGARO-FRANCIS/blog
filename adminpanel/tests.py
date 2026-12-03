@@ -20,7 +20,7 @@ from accounts.models import (
     VerificationLog,
 )
 from colocation.models import ColocationAnnonce
-from logement.models import AvisLogement, Etablissement, Logement, Paiement, Reservation, SignalementAvis
+from logement.models import AvisLogement, Etablissement, Logement, Reservation, SignalementAvis
 
 
 class AdminPanelDashboardTests(TestCase):
@@ -76,12 +76,12 @@ class AdminPanelDashboardTests(TestCase):
         self.assertEqual(len(chart_data['months']), 12)
         self.assertEqual(len(chart_data['users']), 12)
         self.assertEqual(len(chart_data['reservations']), 12)
-        self.assertEqual(len(chart_data['revenue']), 12)
         self.assertEqual(chart_data['users'][-1], 1)
         self.assertEqual(sum(chart_data['reservation_status_values']), 0)
         self.assertContains(response, 'statistics-growth-chart')
-        self.assertContains(response, 'statistics-revenue-chart')
+        self.assertNotContains(response, 'statistics-revenue-chart')
         self.assertContains(response, 'Aucune réservation à afficher.')
+        self.assertNotIn('total_paiements', response.context)
 
     def test_users_filter_supports_the_five_account_categories(self):
         profiles = {'locataire': self.profile}
@@ -113,13 +113,7 @@ class AdminPanelDashboardTests(TestCase):
                 self.assertEqual(response.context['users'][0].pk, profile.user_id)
 
     def test_management_sections_display_their_records(self):
-        avis, signalement = self.create_review_and_report()
-        Paiement.objects.create(
-            reservation=avis.reservation,
-            montant=30000,
-            methode='mobile_money',
-            statut='completed',
-        )
+        self.create_review_and_report()
         owner = User.objects.create_user(username='colocation_owner', password='StrongPass123!')
         ColocationAnnonce.objects.create(
             proprietaire=owner,
@@ -141,7 +135,6 @@ class AdminPanelDashboardTests(TestCase):
             ('adminpanel:logements', 'Appartement à Abidjan'),
             ('adminpanel:colocations', 'Annonce de colocation visible dans le panneau admin.'),
             ('adminpanel:reservations', 'Client test'),
-            ('adminpanel:finance', 'Appartement à Abidjan'),
             ('adminpanel:avis', 'Avis à modérer'),
             ('adminpanel:signalements', 'Contenu inapproprié'),
             ('adminpanel:notifications', 'Nouvelle alerte admin'),
@@ -151,6 +144,9 @@ class AdminPanelDashboardTests(TestCase):
                 response = self.client.get(reverse(route_name))
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(response, visible_content)
+
+        finance_response = self.client.get(reverse('adminpanel:finance'))
+        self.assertEqual(finance_response.status_code, 403)
 
         tenant_ads = self.client.get(
             reverse('adminpanel:colocations'),
@@ -967,7 +963,7 @@ class AdminPanelDashboardTests(TestCase):
         self.client.force_login(self.admin)
         users_url = reverse('adminpanel:users')
 
-        for route_name in ('finance', 'verifications'):
+        for route_name in ('verifications',):
             with self.subTest(section=route_name):
                 response = self.client.get(reverse(f'adminpanel:{route_name}'))
                 current_url = reverse(f'adminpanel:{route_name}')
@@ -985,6 +981,16 @@ class AdminPanelDashboardTests(TestCase):
         response = self.client.get(reverse('adminpanel:hotels_residences'))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context['active_section'], 'hotels_residences')
+
+    def test_general_admin_navigation_does_not_expose_finance(self):
+        self.client.force_login(self.admin)
+
+        for route_name in ('dashboard', 'users', 'reservations'):
+            with self.subTest(section=route_name):
+                response = self.client.get(reverse(f'adminpanel:{route_name}'))
+                self.assertEqual(response.status_code, 200)
+                self.assertNotContains(response, reverse('financepanel:dashboard'))
+                self.assertNotContains(response, 'Derniers paiements')
 
     def test_non_staff_cannot_activate_accounts(self):
         user = User.objects.create_user(

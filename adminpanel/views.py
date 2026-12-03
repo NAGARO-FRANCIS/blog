@@ -1,11 +1,10 @@
 from datetime import datetime, time
-from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import user_passes_test
 from django.contrib.auth.models import User
 from django.db import transaction
-from django.db.models import Count, F, Sum
+from django.db.models import Count, F
 from django.db.models.functions import TruncMonth
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -28,11 +27,10 @@ from logement.models import (
     Logement,
     Etablissement,
     Reservation,
-    Paiement,
     SignalementAvis,
 )
 from colocation.models import ColocationAnnonce
-from finance.views import dashboard as finance_dashboard
+from financepanel.views import dashboard as finance_dashboard
 
 
 def _get_recent_notifications(user):
@@ -199,36 +197,6 @@ def dashboard(request):
     ).count()
 
     # ==============================
-    # PAIEMENTS
-    # ==============================
-
-    total_paiements = Paiement.objects.count()
-
-    paiements_pending = Paiement.objects.filter(
-        statut="pending"
-    ).count()
-
-    paiements_completed = Paiement.objects.filter(
-        statut="completed"
-    ).count()
-
-    paiements_failed = Paiement.objects.filter(
-        statut="failed"
-    ).count()
-
-    paiements_refunded = Paiement.objects.filter(
-        statut="refunded"
-    ).count()
-
-    revenus = (
-        Paiement.objects
-        .filter(statut="completed")
-        .aggregate(total=Sum("montant"))
-        .get("total")
-        or Decimal("0")
-    )
-
-    # ==============================
     # VÉRIFICATIONS
     # ==============================
 
@@ -273,12 +241,6 @@ def dashboard(request):
         .order_by("-created_at")[:6]
     )
 
-    derniers_paiements = (
-        Paiement.objects
-        .select_related("reservation", "reservation__logement")
-        .order_by("-created_at")[:6]
-    )
-
     recent_notifications = _get_recent_notifications(request.user)
 
     # ==============================
@@ -312,14 +274,6 @@ def dashboard(request):
         "reservations_completed": reservations_completed,
         "reservations_cancelled": reservations_cancelled,
 
-        # Paiements
-        "total_paiements": total_paiements,
-        "paiements_pending": paiements_pending,
-        "paiements_completed": paiements_completed,
-        "paiements_failed": paiements_failed,
-        "paiements_refunded": paiements_refunded,
-        "revenus": revenus,
-
         # Vérifications
         "verifications_en_attente": verifications_en_attente,
         "profils_verifies": profils_verifies,
@@ -331,7 +285,6 @@ def dashboard(request):
         # Récent
         "derniers_utilisateurs": derniers_utilisateurs,
         "dernieres_reservations": dernieres_reservations,
-        "derniers_paiements": derniers_paiements,
         "recent_notifications": recent_notifications,
     }
 
@@ -352,7 +305,6 @@ def _dashboard_placeholder(request, section_name):
         "colocations": "Colocations",
         "hotels_residences": "Hôtels & Résidences",
         "reservations": "Réservations",
-        "finance": "Finance",
         "verifications": "Vérifications",
         "avis": "Avis",
         "signalements": "Signalements",
@@ -643,7 +595,6 @@ def reservations(request):
     return render(request, 'adminpanel/section.html', _build_section_context(request, 'reservations', 'Réservations', items, {'total_reservations': Reservation.objects.count(), 'reservations_en_attente': Reservation.objects.filter(statut='pending').count()}))
 
 
-@user_passes_test(is_staff)
 def finance(request):
     return finance_dashboard(request)
 
@@ -1171,13 +1122,6 @@ def statistiques(request):
         start_at,
         end_at,
     )
-    revenue_counts = _monthly_chart_values(
-        Paiement.objects.filter(statut='completed', completed_at__isnull=False),
-        'completed_at',
-        Sum('montant'),
-        start_at,
-        end_at,
-    )
     reservation_status_counts = {
         row['statut']: row['total']
         for row in Reservation.objects.values('statut').annotate(total=Count('pk'))
@@ -1192,13 +1136,6 @@ def statistiques(request):
             reservation_counts.get((month.year, month.month), 0)
             for month in chart_months
         ],
-        'revenue': [
-            format(
-                revenue_counts.get((month.year, month.month)) or Decimal('0'),
-                '.2f',
-            )
-            for month in chart_months
-        ],
         'reservation_status_labels': [str(label) for _, label in Reservation.STATUT_CHOICES],
         'reservation_status_values': [
             reservation_status_counts.get(status, 0)
@@ -1211,7 +1148,6 @@ def statistiques(request):
         'total_logements': Logement.objects.count(),
         'total_colocations': ColocationAnnonce.objects.count(),
         'total_reservations': Reservation.objects.count(),
-        'total_paiements': Paiement.objects.count(),
         'total_avis': AvisLogement.objects.count(),
         'total_signalements': SignalementAvis.objects.count(),
         'statistics_chart_data': chart_data,

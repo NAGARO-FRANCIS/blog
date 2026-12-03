@@ -1,0 +1,188 @@
+{% extends 'financepanel/base.html' %}
+
+{% block title %}{{ filter_form.cleaned_data.period|default:"Finance" }} - Ivoire Finance{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+    <div>
+        <h1>Vue financière</h1>
+        <p>Indicateurs issus des écritures Finance disponibles. Les parts des partenaires sont séparées des revenus de la plateforme.</p>
+    </div>
+</header>
+
+{% if data_coverage_warning %}
+    <div class="notice" role="status">
+        Le grand livre n’est pas encore alimenté automatiquement par tous les parcours de paiement (SasPay, CinetPay, espèces et abonnements). Ces chiffres peuvent être incomplets et ne constituent pas une comptabilité exhaustive. Les dépenses n’ont pas de classification test/production.
+    </div>
+{% endif %}
+
+<section class="filter-panel" aria-label="Filtres financiers">
+    <form method="get" class="filter-grid">
+        {% for field in filter_form %}
+            <label for="{{ field.id_for_label }}">{{ field.label }}
+                {{ field }}
+                {% if field.errors %}<span class="field-errors">{{ field.errors|join:", " }}</span>{% endif %}
+            </label>
+        {% endfor %}
+        <button class="btn" type="submit">Appliquer</button>
+    </form>
+</section>
+
+{% if invalid_filters %}
+    <div class="notice" role="alert">Corrigez les filtres signalés avant d’afficher les résultats.</div>
+{% endif %}
+
+{% for unknown in unknown_environment_transactions %}
+    <div class="notice" role="alert">
+        Des transactions confirmées ont un environnement inconnu ({{ unknown.currency }} {{ unknown.gross|floatformat:2 }}). Elles sont exclues des agrégats Test et Production.
+    </div>
+{% endfor %}
+
+{% for summary in summaries %}
+    <section aria-labelledby="environment-{{ forloop.counter }}">
+        <div class="environment-heading">
+            <h2 id="environment-{{ forloop.counter }}">{{ summary.environment_label }} · {{ summary.currency }}</h2>
+            <span class="environment-pill">{{ summary.transaction_count }} transaction(s)</span>
+        </div>
+        <div class="summary-grid">
+            <article class="summary-card">
+                <span class="summary-label">Volume brut confirmé</span>
+                <strong class="summary-value">{{ summary.gross_transaction_volume|floatformat:2 }} {{ summary.currency }}</strong>
+                <span class="summary-meta">Transactions confirmées ou remboursées, sans compter deux fois une transaction.</span>
+            </article>
+            <article class="summary-card">
+                <span class="summary-label">Revenus acquis historiques</span>
+                <strong class="summary-value">{{ summary.acquired_revenue|floatformat:2 }} {{ summary.currency }}</strong>
+                <span class="summary-meta">Montant issu des écritures Revenu, avant corrections de remboursement.</span>
+            </article>
+            <article class="summary-card">
+                <span class="summary-label">Revenus encaissés historiques</span>
+                <strong class="summary-value">{{ summary.collected_revenue|floatformat:2 }} {{ summary.currency }}</strong>
+                <span class="summary-meta">Montant historique avant corrections; distinct du volume brut des paiements.</span>
+            </article>
+            <article class="summary-card">
+                <span class="summary-label">Commissions enregistrées</span>
+                <strong class="summary-value">{{ summary.platform_commissions|floatformat:2 }} {{ summary.currency }}</strong>
+                <span class="summary-meta">Montant avant corrections de remboursement; taux historiques conservés.</span>
+            </article>
+            <article class="summary-card">
+                <span class="summary-label">Part partenaire initialement enregistrée</span>
+                <strong class="summary-value">{{ summary.partner_share|floatformat:2 }} {{ summary.currency }}</strong>
+                <span class="summary-meta">Distinct des revenus Ivoire Connect; corrections affichées séparément.</span>
+            </article>
+            <article class="summary-card">
+                <span class="summary-label">Remboursements comptabilisés</span>
+                <strong class="summary-value">{{ summary.accounted_refunds|floatformat:2 }} {{ summary.currency }}</strong>
+                <span class="summary-meta">Écritures de remboursement vérifiées uniquement.</span>
+            </article>
+            <article class="summary-card">
+                <span class="summary-label">Remboursements en attente</span>
+                <strong class="summary-value">{{ summary.pending_refunds|floatformat:2 }} {{ summary.currency }}</strong>
+                <span class="summary-meta">Solde actuel réservé; jamais compté comme remboursement réussi.</span>
+            </article>
+            <article class="summary-card">
+                <span class="summary-label">Correction plateforme par remboursements</span>
+                <strong class="summary-value">{{ summary.platform_refunds|floatformat:2 }} {{ summary.currency }}</strong>
+                <span class="summary-meta">Réductions comptabilisées sur la part plateforme.</span>
+            </article>
+            <article class="summary-card">
+                <span class="summary-label">Correction partenaires par remboursements</span>
+                <strong class="summary-value">{{ summary.partner_refunds|floatformat:2 }} {{ summary.currency }}</strong>
+                <span class="summary-meta">Réductions comptabilisées sur la part partenaire.</span>
+            </article>
+            <article class="summary-card">
+                <span class="summary-label">Bénéfice</span>
+                <strong class="summary-value">Non calculé</strong>
+                <span class="summary-meta">Les flux de revenus et dépenses ne permettent pas encore un résultat fiable.</span>
+            </article>
+            <article class="summary-card">
+                <span class="summary-label">Trésorerie réelle</span>
+                <strong class="summary-value">Non calculable</strong>
+                <span class="summary-meta">Aucun solde bancaire ni rapprochement disponible.</span>
+            </article>
+        </div>
+
+        <div class="panel">
+            <h2>Évolution mensuelle du volume et de sa répartition</h2>
+            <p class="panel-intro">Répartition selon les parts enregistrées sur la transaction, par mois et devise.</p>
+            {% for row in summary.monthly_transactions %}
+                <div class="chart-row">
+                    <span class="chart-month">{{ row.month|date:"M Y" }}</span>
+                    <div class="bar-track" role="img" aria-label="Volume brut {{ row.gross|floatformat:2 }} {{ summary.currency }}">
+                        <span class="bar-platform" style="width: {{ row.platform_percent }}%"></span>
+                        <span class="bar-partner" style="width: {{ row.partner_percent }}%"></span>
+                    </div>
+                    <span class="chart-value">{{ row.gross|floatformat:2 }} {{ summary.currency }}</span>
+                </div>
+            {% empty %}
+                <p class="muted">Aucune donnée mensuelle pour cette période.</p>
+            {% endfor %}
+            <div class="legend"><span>Part plateforme enregistrée</span><span class="partner-key">Part partenaire</span></div>
+        </div>
+
+        <div class="panel">
+            <h2>Répartition des commissions enregistrées</h2>
+            <p class="panel-intro">Montants historiques par source, avant corrections de remboursement. Les taux historiques restent inchangés.</p>
+            <div class="breakdown-list">
+                {% for item in summary.commission_breakdown %}
+                    <div class="breakdown-item">
+                        <span>{{ item.label }}</span>
+                        <div class="breakdown-bar" role="img" aria-label="{{ item.percent }}%">
+                            <span style="width: {{ item.percent }}%"></span>
+                        </div>
+                        <strong>{{ item.amount|floatformat:2 }} {{ summary.currency }}</strong>
+                    </div>
+                {% empty %}
+                    <p class="muted">Aucune commission enregistrée pour cette période.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+{% empty %}
+    {% if not invalid_filters %}
+        <div class="panel"><p class="muted">Aucune écriture financière disponible pour cette période, cet environnement et cette devise.</p></div>
+    {% endif %}
+{% endfor %}
+
+<section class="panel">
+    <h2>Dépenses validées</h2>
+    <p class="panel-intro">Totaux par devise, sans ventilation test/production car le modèle Dépense ne contient pas cette information.</p>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Devise</th><th>Montant validé</th></tr></thead>
+            <tbody>
+                {% for expense in unclassified_expenses %}
+                    <tr><td>{{ expense.currency }}</td><td>{{ expense.amount|floatformat:2 }} {{ expense.currency }}</td></tr>
+                {% empty %}
+                    <tr><td colspan="2" class="empty-row">Aucune dépense validée sur la période.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="panel">
+    <h2>Dernières transactions</h2>
+    <p class="panel-intro">Références et valeurs comptables uniquement; aucune donnée personnelle client n’est affichée.</p>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Référence</th><th>Source</th><th>Montant brut</th><th>Devise</th><th>Statut</th><th>Environnement</th><th>Créée le</th></tr></thead>
+            <tbody>
+                {% for transaction in latest_transactions %}
+                    <tr>
+                        <td>{{ transaction.reference }}</td>
+                        <td>{{ transaction.get_source_display }}</td>
+                        <td>{{ transaction.gross_amount|floatformat:2 }}</td>
+                        <td>{{ transaction.currency }}</td>
+                        <td>{{ transaction.get_status_display }}</td>
+                        <td>{% if transaction.environment == 'test' or transaction.environment == 'live' %}{{ transaction.get_environment_display }}{% else %}Inconnu{% endif %}</td>
+                        <td>{{ transaction.created_at|date:"d/m/Y H:i" }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="7" class="empty-row">Aucune transaction trouvée.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
