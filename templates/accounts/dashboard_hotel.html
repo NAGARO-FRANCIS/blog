@@ -78,6 +78,13 @@
         <section class="dh-section">
             <h2 class="dh-section__title">{% translate "Actions rapides" %}</h2>
             <div class="dh-actions">
+                <a href="{% url 'logement:mes_logements' %}" class="dh-action">
+                    <span class="dh-action__icon">📋</span>
+                    <div>
+                        <p class="dh-action__name">{% translate "Mes annonces" %}</p>
+                        <p class="dh-action__desc">{% translate "Gérez vos chambres" %}</p>
+                    </div>
+                </a>
                 <a href="{% url 'logement:ajouter_logement' %}" class="dh-action">
                     <span class="dh-action__icon">＋</span>
                     <div>
@@ -106,6 +113,34 @@
                         <p class="dh-action__desc">{% translate "Échanges avec les clients" %}</p>
                     </div>
                 </a>
+            </div>
+        </section>
+
+        <section class="dh-section" aria-labelledby="dh-listings-title">
+            <div class="dh-section__row">
+                <h2 class="dh-section__title" id="dh-listings-title">{% translate "Mes annonces" %}</h2>
+                <a href="{% url 'logement:mes_logements' %}" class="dh-link">{% translate "Voir toutes" %} →</a>
+            </div>
+            <div class="dh-card">
+                {% if mes_annonces %}
+                    {% for logement in mes_annonces %}
+                        <article class="dh-listing {% if not forloop.last %}dh-listing--border{% endif %}">
+                            <div class="dh-listing__details">
+                                <strong>{{ logement.titre }}</strong>
+                                <span>{{ logement.quartier|default:logement.ville }}{% if logement.quartier %}, {{ logement.ville }}{% endif %}</span>
+                            </div>
+                            <div class="dh-listing__actions">
+                                <a href="{% url 'logement:detail_logement' logement.id %}" class="dh-link">{% translate "Voir" %}</a>
+                                <a href="{% url 'logement:modifier_logement' logement.id %}" class="dh-link">{% translate "Modifier" %}</a>
+                            </div>
+                        </article>
+                    {% endfor %}
+                {% else %}
+                    <div class="dh-empty">
+                        {% translate "Vous n’avez pas encore publié de chambre." %}
+                        <a href="{% url 'logement:ajouter_logement' %}" class="dh-link">{% translate "Ajouter une chambre" %}</a>
+                    </div>
+                {% endif %}
             </div>
         </section>
 
@@ -426,6 +461,12 @@
 .dh-reservation__guest { font-size: .88rem; font-weight: 700; color: var(--dh-text); margin: 0 0 3px; }
 .dh-reservation__dates { font-size: .75rem; color: var(--dh-muted); margin: 0; }
 .dh-reservation__amount { font-size: .85rem; font-weight: 700; color: var(--ci-green); white-space: nowrap; }
+.dh-listing { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; }
+.dh-listing--border { border-bottom: 1px solid var(--dh-border); }
+.dh-listing__details { display: grid; gap: 4px; min-width: 0; }
+.dh-listing__details strong { overflow-wrap: anywhere; color: var(--dh-text); font-size: .88rem; }
+.dh-listing__details span { color: var(--dh-muted); font-size: .75rem; }
+.dh-listing__actions { display: flex; flex: 0 0 auto; gap: 14px; }
 
 .dh-status {
     font-size: .72rem;
@@ -514,6 +555,8 @@
     .dh-actions { grid-template-columns: repeat(2, 1fr); }
     .dh-features { grid-template-columns: repeat(2, 1fr); }
     .dh-header { flex-direction: column; align-items: flex-start; gap: 12px; }
+    .dh-listing { align-items: flex-start; flex-direction: column; }
+    .dh-listing__actions { width: 100%; justify-content: flex-start; }
 }
 </style>
 

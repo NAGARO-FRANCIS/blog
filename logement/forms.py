@@ -372,8 +372,8 @@ class LogementHotelForm(LocalizedModelForm):
         model = Logement
         fields = [
             # Informations de base
-            'titre', 'description', 'ville', 'quartier',
-            'latitude', 'longitude', 'distance_universite', 'distance_hopital',
+            'titre', 'description', 'ville', 'quartier', 'latitude', 'longitude',
+            'distance_universite', 'distance_hopital',
             
             # Caractéristiques de la chambre
             'type_logement', 'surface', 'nombre_pieces', 'nombre_lits', 'capacite',
@@ -518,7 +518,7 @@ class LogementResidenceForm(LocalizedModelForm):
         model = Logement
         fields = [
             # Informations de base
-            'titre', 'description', 'ville', 'quartier',
+            'titre', 'description', 'ville', 'quartier', 'latitude', 'longitude',
             
             # Caractéristiques du logement
             'type_logement', 'surface', 'nombre_chambres',
@@ -550,6 +550,16 @@ class LogementResidenceForm(LocalizedModelForm):
             'quartier': forms.TextInput(attrs={
                 'class': 'form-input',
                 'placeholder': 'Ex: Cocody'
+            }),
+            'latitude': forms.NumberInput(attrs={
+                'class': 'form-input',
+                'placeholder': 'Ex: 5.3364',
+                'step': 'any',
+            }),
+            'longitude': forms.NumberInput(attrs={
+                'class': 'form-input',
+                'placeholder': 'Ex: -4.0267',
+                'step': 'any',
             }),
             'type_logement': forms.Select(attrs={'class': 'form-select'}),
             'surface': forms.NumberInput(attrs={

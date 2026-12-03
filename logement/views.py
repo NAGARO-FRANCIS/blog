@@ -50,14 +50,19 @@ def _apply_logement_filters(logements, cleaned_data):
             Q(titre__icontains=q) |
             Q(description__icontains=q) |
             Q(ville__icontains=q) |
-            Q(commune__icontains=q) |
+            Q(etablissement__commune__icontains=q) |
             Q(quartier__icontains=q)
         )
 
-    for field in ('ville', 'commune', 'quartier'):
+    location_fields = {
+        'ville': 'ville',
+        'commune': 'etablissement__commune',
+        'quartier': 'quartier',
+    }
+    for field, model_field in location_fields.items():
         value = cleaned_data.get(field)
         if value:
-            logements = logements.filter(**{f'{field}__icontains': value})
+            logements = logements.filter(**{f'{model_field}__icontains': value})
 
     price_fields = ('prix', 'prix_par_nuit', 'prix_par_mois')
     prix_min = cleaned_data.get('prix_min')
@@ -81,10 +86,19 @@ def _apply_logement_filters(logements, cleaned_data):
     if chambres_min is not None:
         logements = logements.filter(nombre_chambres__gte=chambres_min)
 
-    for field in ('meuble', 'wifi', 'garage', 'climatisation', 'securite', 'eau', 'electricite'):
+    amenity_fields = {
+        'meuble': 'meuble',
+        'wifi': 'wifi',
+        'garage': 'garage',
+        'climatisation': 'climatisation',
+        'securite': 'securite',
+        'eau': 'etablissement__eau',
+        'electricite': 'etablissement__electricite',
+    }
+    for field, model_field in amenity_fields.items():
         value = cleaned_data.get(field)
         if value in ('0', '1'):
-            logements = logements.filter(**{field: value == '1'})
+            logements = logements.filter(**{model_field: value == '1'})
 
     if cleaned_data.get('disponible_immediatement'):
         logements = logements.filter(disponible_depuis__lte=date.today())
@@ -288,8 +302,14 @@ def detail_logement(request, id):
     from .models import FavoriLogement
     
     logement = get_object_or_404(Logement, id=id)
-    photos   = logement.photos.all()
-    videos   = logement.videos.all()
+    map_location = None
+    if logement.latitude is not None and logement.longitude is not None:
+        latitude = float(logement.latitude)
+        longitude = float(logement.longitude)
+        if -90 <= latitude <= 90 and -180 <= longitude <= 180:
+            map_location = {'lat': latitude, 'lng': longitude}
+    photos   = logement.photos.filter(image__isnull=False).exclude(image='')
+    videos   = logement.videos.filter(video__isnull=False).exclude(video='')
     reservations_count = logement.reservations.filter(
         statut__in=['confirmed', 'checked_in'],
     ).count()
@@ -316,6 +336,7 @@ def detail_logement(request, id):
         'videos':             videos,
         'reservations_count': reservations_count,
         'is_favorite':        is_favorite,
+        'map_location':       map_location,
         'avis': logement.avis.filter(
             est_visible=True,
             parent__isnull=True,

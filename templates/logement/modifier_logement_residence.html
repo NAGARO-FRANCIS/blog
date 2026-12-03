@@ -5,507 +5,587 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'form_fields.css' %}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-    * {
-        margin: 0;
-        padding: 0;
-        box-sizing: border-box;
-    }
+    /* ══════════════════════════════════════════════
+       Modifier une propriété en résidence — Ivoire Connect
+       Palette Côte d'Ivoire : orange · blanc · vert
+       Plan : 1 Base · 2 En-tête · 3 Sections · 4 Champs · 5 Cases à cocher · 6 Médias · 7 Actions · 8 Responsive
+       Tout est limité à .residence-modify-container (plus de reset global * / body).
+    ══════════════════════════════════════════════ */
 
-    body {
-        background: #f8fafc;
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    }
-
+    /* ── 1. Base ── */
     .residence-modify-container {
+        --ci-orange: #F77F00;
+        --ci-orange-hover: #FF9122;
+        --ci-orange-soft: #FFF1E0;
+        --ci-green: #009E60;
+        --ci-green-deep: #0B5D3B;
+        --ci-green-soft: #E6F4EC;
+        --ci-ink: #10231A;
+        --ci-muted: #5B6B62;
+        --ci-line: #DCE5DF;
+        --ci-bg: #F3F7F4;
+        --ci-white: #FFFFFF;
+        --ci-danger: #B3261E;
+        --ci-danger-soft: #FDF1F1;
+
         max-width: 1100px;
         margin: 0 auto;
-        padding: 40px 20px;
+        padding: 2rem 1.25rem 3.5rem;
+        background: var(--ci-bg);
+        color: var(--ci-ink);
+        font: 400 15px/1.5 'Figtree', system-ui, sans-serif;
     }
 
+    .residence-modify-container *,
+    .residence-modify-container *::before,
+    .residence-modify-container *::after { box-sizing: border-box; }
+
+    .residence-modify-container :where(h1, h2, p, fieldset, legend) { margin: 0; padding: 0; }
+    .residence-modify-container :focus-visible { outline: 3px solid var(--ci-orange); outline-offset: 2px; }
+
+    /* ── Fil d'Ariane ── */
+    .breadcrumb {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 1rem;
+        color: var(--ci-muted);
+        font-size: 14px;
+    }
+    .breadcrumb a { color: var(--ci-green-deep); font-weight: 600; text-decoration: none; }
+    .breadcrumb a:hover { text-decoration: underline; }
+
+    /* ── 2. En-tête ── */
     .modify-header {
-        background: linear-gradient(135deg, #06b6d4 0%, #0891b2 100%);
-        color: white;
-        padding: 40px;
-        border-radius: 16px;
-        margin-bottom: 40px;
-        box-shadow: 0 10px 30px rgba(6, 182, 212, 0.2);
+        margin-bottom: 1.5rem;
+        overflow: hidden;
+        border-radius: 18px;
+        background: var(--ci-green-deep);
+        color: var(--ci-white);
+    }
+
+    .modify-header__stripe {
+        height: 8px;
+        background: linear-gradient(90deg,
+            var(--ci-orange) 0 33.33%,
+            #E9EFEB 33.33% 66.66%,
+            var(--ci-green) 66.66% 100%);
+    }
+
+    .modify-header__body { display: flex; align-items: center; gap: 16px; padding: 1.4rem 1.6rem 1.5rem; }
+
+    .modify-header__icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        background: var(--ci-orange);
+        font-size: 1.5rem;
     }
 
     .modify-header h1 {
-        font-size: 2.2rem;
-        font-weight: 700;
-        margin-bottom: 8px;
+        font: 700 clamp(1.5rem, 3.5vw, 2rem)/1.2 'Bricolage Grotesque', 'Figtree', sans-serif;
+        letter-spacing: -.01em;
+        color: var(--ci-white);
     }
 
-    .form-section {
-        background: white;
-        padding: 30px;
+    .modify-header p { margin-top: 4px; color: rgba(255,255,255,.85); }
+
+    /* ── 3. Sections ── */
+    .form-section,
+    .photo-section {
+        min-width: 0;
+        margin: 0 0 1.25rem;
+        padding: 1.5rem;
+        border: 1px solid var(--ci-line);
+        border-radius: 16px;
+        background: var(--ci-white);
+    }
+
+    .form-section legend,
+    .photo-section h2 {
+        float: none;
+        width: 100%;
+        margin-bottom: 1.25rem;
+        padding-bottom: 0.9rem;
+        border-bottom: 1px solid var(--ci-line);
+        font: 700 1.25rem/1.3 'Bricolage Grotesque', 'Figtree', sans-serif;
+        color: var(--ci-green-deep);
+    }
+
+    .photo-section h2 { margin-bottom: 0.4rem; padding-bottom: 0; border-bottom: 0; }
+    .section-help { margin-bottom: 1.25rem; color: var(--ci-muted); }
+
+    .mr-alert {
+        margin-bottom: 1.25rem;
+        padding: 0.8rem 1rem;
+        border: 1px solid #F0CACA;
+        border-left: 4px solid var(--ci-danger);
         border-radius: 12px;
-        margin-bottom: 30px;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-        border-left: 4px solid #06b6d4;
+        background: var(--ci-danger-soft);
+        color: #8F1D17;
     }
+    .mr-alert ul { margin: 0; padding: 0; list-style: none; }
 
-    .form-section legend {
-        font-size: 1.2rem;
-        font-weight: 700;
-        color: #1a2332;
-        margin-bottom: 20px;
-        padding-bottom: 10px;
-        border-bottom: 1px solid #e5e7eb;
-    }
+    /* ── 4. Champs ── */
+    .mr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.25rem; }
+    .mr-grid--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .mr-grid + .mr-grid { margin-top: 0.25rem; }
 
-    .form-group {
-        margin-bottom: 20px;
-    }
+    .form-group { margin-bottom: 1.1rem; min-width: 0; }
 
     .form-group label {
         display: block;
-        margin-bottom: 8px;
+        margin-bottom: 6px;
+        padding-left: 2px;
+        font-size: 14px;
         font-weight: 600;
-        color: #1a2332;
     }
 
-    .form-group input,
+    .form-group input:not([type="checkbox"]):not([type="file"]),
     .form-group select,
     .form-group textarea {
         width: 100%;
-        padding: 12px;
-        border: 1px solid #d1d5db;
-        border-radius: 8px;
-        font-size: 1rem;
+        min-height: 46px;
+        padding: 0.65rem 0.85rem;
+        border: 1.5px solid #CBD6CE;
+        border-radius: 10px;
+        background: var(--ci-white);
+        color: var(--ci-ink);
+        font: inherit;
+        transition: border-color .15s ease, box-shadow .15s ease;
     }
+
+    .form-group select {
+        appearance: none;
+        padding-right: 2.2rem;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24'%3E%3Cpath fill='%230B5D3B' d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 0.8rem center;
+        cursor: pointer;
+    }
+
+    .form-group textarea { min-height: 120px; line-height: 1.5; resize: vertical; }
+
+    .form-group input:hover,
+    .form-group select:hover,
+    .form-group textarea:hover { border-color: #9FB3A7; }
 
     .form-group input:focus,
     .form-group select:focus,
     .form-group textarea:focus {
         outline: none;
-        border-color: #06b6d4;
-        box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.1);
+        border-color: var(--ci-green);
+        box-shadow: 0 0 0 3px rgba(0, 158, 96, 0.2);
     }
 
-    .form-group textarea {
-        resize: vertical;
-        min-height: 120px;
-    }
+    .mr-hint { display: block; margin-top: 6px; color: var(--ci-muted); font-size: 14px; }
 
-    .row {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-        gap: 20px;
+    .mr-error {
+        margin-top: 6px;
+        padding: 0.4rem 0.7rem;
+        border: 1px solid #F0CACA;
+        border-radius: 8px;
+        background: var(--ci-danger-soft);
+        color: var(--ci-danger);
+        font-size: 14px;
     }
+    .mr-error ul { margin: 0; padding: 0; list-style: none; }
 
-    .col-md-3 { grid-column: span 1; }
-    .col-md-6 { grid-column: span 1; }
-
-    .checkbox-group {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-        gap: 15px;
-        margin-top: 15px;
-    }
+    /* ── 5. Cases à cocher en cartes cliquables ── */
+    .checkbox-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 
     .checkbox-item {
+        position: relative;
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 10px;
+        min-height: 46px;
+        padding: 0.65rem 0.85rem;
+        border: 1.5px solid var(--ci-line);
+        border-radius: 12px;
+        background: var(--ci-white);
+        transition: border-color .15s ease, background-color .15s ease;
     }
+
+    .checkbox-item:hover { border-color: #9FB3A7; }
+    .checkbox-item:has(input:checked) { border-color: var(--ci-green); background: var(--ci-green-soft); }
+    .checkbox-item:has(input:focus-visible) { outline: 3px solid var(--ci-orange); outline-offset: 2px; }
 
     .checkbox-item input[type="checkbox"] {
-        width: auto;
-        cursor: pointer;
-    }
-
-    .checkbox-item label {
+        position: relative;
+        z-index: 1;
+        flex-shrink: 0;
+        width: 20px;
+        height: 20px;
         margin: 0;
+        accent-color: var(--ci-green);
         cursor: pointer;
-        font-weight: 500;
     }
 
-    .alert {
-        padding: 15px;
+    .checkbox-item label { margin: 0; font-size: 15px; font-weight: 500; cursor: pointer; }
+
+    /* Toute la carte est cliquable */
+    .checkbox-item label::after { content: ''; position: absolute; inset: 0; }
+
+    .checkbox-group--spaced { margin-top: 0.5rem; }
+
+    /* ── 6. Photos et vidéos ── */
+    .media-item {
+        margin-bottom: 12px;
+        padding: 1rem;
+        border: 1.5px dashed #BFD0C5;
+        border-radius: 14px;
+        background: #FAFCFB;
+    }
+
+    .media-item img {
+        display: block;
+        width: 100px;
+        height: 100px;
+        margin-bottom: 6px;
+        object-fit: cover;
+        border: 2px solid var(--ci-green-soft);
+        border-radius: 10px;
+    }
+
+    .media-item__caption { display: block; margin-bottom: 10px; color: var(--ci-muted); font-size: 14px; }
+
+    .media-item input[type="file"] {
+        display: block;
+        width: 100%;
+        max-width: 100%;
+        padding: 8px;
+        border: 1.5px solid #CBD6CE;
+        border-radius: 10px;
+        background: var(--ci-white);
+        color: var(--ci-muted);
+        font: inherit;
+        font-size: 14px;
+    }
+
+    .media-item input[type="file"]::file-selector-button {
+        margin-right: 10px;
+        padding: 6px 12px;
+        border: 1.5px solid #BFE0CE;
         border-radius: 8px;
-        margin-bottom: 20px;
+        background: var(--ci-green-soft);
+        color: var(--ci-green-deep);
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
     }
 
-    .alert-danger {
-        background: #fee2e2;
-        color: #991b1b;
-        border-left: 4px solid #dc2626;
+    .media-item input[type="text"] {
+        width: 100%;
+        min-height: 46px;
+        margin-top: 10px;
+        padding: 0.65rem 0.85rem;
+        border: 1.5px solid #CBD6CE;
+        border-radius: 10px;
+        font: inherit;
     }
 
+    .media-item input[type="text"]:focus {
+        outline: none;
+        border-color: var(--ci-green);
+        box-shadow: 0 0 0 3px rgba(0, 158, 96, 0.2);
+    }
+
+    .media-delete { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--ci-danger); font-weight: 500; cursor: pointer; }
+    .media-delete input { width: 18px; height: 18px; accent-color: var(--ci-danger); }
+
+    /* ── 7. Actions ── */
     .form-actions {
         display: flex;
-        gap: 15px;
-        margin-top: 40px;
-        padding-top: 30px;
-        border-top: 1px solid #e5e7eb;
+        gap: 12px;
+        margin-top: 1.5rem;
+        padding-top: 1.5rem;
+        border-top: 1px solid var(--ci-line);
     }
 
     .btn {
-        padding: 14px 28px;
-        border: none;
-        border-radius: 8px;
-        font-size: 1rem;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.3s ease;
-        text-decoration: none;
         display: inline-flex;
         align-items: center;
+        justify-content: center;
         gap: 8px;
-    }
-
-    .btn-primary {
-        background: #06b6d4;
-        color: white;
         flex: 1;
-    }
-
-    .btn-primary:hover {
-        background: #0891b2;
-    }
-
-    .btn-secondary {
-        background: #e5e7eb;
-        color: #1a2332;
-        flex: 1;
-    }
-
-    .btn-secondary:hover {
-        background: #d1d5db;
-    }
-
-    .photo-section {
-        background: white;
-        padding: 30px;
+        min-height: 50px;
+        padding: 0.7rem 1.5rem;
+        border: 1.5px solid transparent;
         border-radius: 12px;
-        margin-bottom: 30px;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-        border-left: 4px solid #06b6d4;
-    }
-
-    .breadcrumb {
-        display: flex;
-        gap: 10px;
-        margin-bottom: 30px;
-        font-size: 0.9rem;
-    }
-
-    .breadcrumb a {
-        color: #06b6d4;
+        font: 600 16px 'Figtree', sans-serif;
         text-decoration: none;
+        cursor: pointer;
+        transition: background-color .15s ease, border-color .15s ease, transform .1s ease;
     }
 
-    @media (max-width: 768px) {
-        .modify-header h1 {
-            font-size: 1.8rem;
-        }
+    .btn-secondary { background: transparent; color: var(--ci-green-deep); border-color: #BFE0CE; }
+    .btn-secondary:hover { background: var(--ci-green-soft); border-color: var(--ci-green); }
 
-        .form-actions {
-            flex-direction: column;
-        }
+    .btn-primary { background: var(--ci-orange); color: var(--ci-ink); }
+    .btn-primary:hover { background: var(--ci-orange-hover); transform: translateY(-1px); }
 
-        .btn {
-            width: 100%;
-        }
+    /* ── 8. Responsive ── */
+    @media (max-width: 991px) {
+        .mr-grid--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 640px) {
+        .residence-modify-container { padding: 1rem 0.75rem 2.5rem; }
+        .modify-header__body { padding: 1.1rem 1.1rem 1.25rem; gap: 12px; }
+        .form-section, .photo-section { padding: 1.1rem; }
+        .mr-grid, .mr-grid--4 { grid-template-columns: 1fr; }
+        .form-actions { flex-direction: column-reverse; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .residence-modify-container * { transition: none !important; }
+        .btn-primary:hover { transform: none; }
     }
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="residence-modify-container">
-    <!-- Breadcrumb -->
-    <div class="breadcrumb">
-        <a href="{% url 'logement:home' %}">🏠 {% translate "Accueil" %}</a>
-        <span>/</span>
-        <a href="{% url 'logement:mes_logements' %}">{% translate "Mes propriétés" %}</a>
-        <span>/</span>
-        <span>✏️ {% translate "Modifier" %}</span>
-    </div>
 
-    <!-- Header -->
-    <div class="modify-header">
-        <h1>🏢 {% translate "Modifier votre propriété" %}</h1>
-        <p>{% translate "Mettez à jour les informations de votre propriété en résidence" %}</p>
-    </div>
+    <!-- Fil d'Ariane -->
+    <nav class="breadcrumb" aria-label="{% translate 'Fil d’Ariane' %}">
+        <a href="{% url 'logement:home' %}">🏠 {% translate "Accueil" %}</a>
+        <span aria-hidden="true">/</span>
+        <a href="{% url 'logement:mes_logements' %}">{% translate "Mes propriétés" %}</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">✏️ {% translate "Modifier" %}</span>
+    </nav>
+
+    <!-- En-tête -->
+    <header class="modify-header">
+        <div class="modify-header__stripe" aria-hidden="true"></div>
+        <div class="modify-header__body">
+            <span class="modify-header__icon" aria-hidden="true">🏢</span>
+            <div>
+                <h1>{% translate "Modifier votre propriété" %}</h1>
+                <p>{% translate "Mettez à jour les informations de votre propriété en résidence" %}</p>
+            </div>
+        </div>
+    </header>
 
     <!-- Formulaire -->
     <form method="post" enctype="multipart/form-data">
         {% csrf_token %}
 
-        <!-- Messages d'erreur -->
         {% if form.non_field_errors %}
-            <div class="alert alert-danger">
-                {{ form.non_field_errors }}
-            </div>
+            <div class="mr-alert" role="alert">{{ form.non_field_errors }}</div>
         {% endif %}
 
-        <!-- Section: Informations de Base -->
+        <!-- Informations de base -->
         <fieldset class="form-section">
             <legend>📍 {% translate "Informations de Base" %}</legend>
-            
+
             <div class="form-group">
                 <label for="{{ form.titre.id_for_label }}">{{ form.titre.label }}</label>
                 {{ form.titre }}
-                {% if form.titre.errors %}
-                    <div class="alert alert-danger">{{ form.titre.errors }}</div>
-                {% endif %}
+                {% if form.titre.errors %}<div class="mr-error">{{ form.titre.errors }}</div>{% endif %}
             </div>
 
             <div class="form-group">
                 <label for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
                 {{ form.description }}
-                {% if form.description.errors %}
-                    <div class="alert alert-danger">{{ form.description.errors }}</div>
-                {% endif %}
+                {% if form.description.errors %}<div class="mr-error">{{ form.description.errors }}</div>{% endif %}
             </div>
 
-            <div class="row">
-                <div class="col-md-6">
-                    <div class="form-group">
-                        <label for="{{ form.ville.id_for_label }}">{{ form.ville.label }}</label>
-                        {{ form.ville }}
-                    </div>
+            <div class="mr-grid">
+                <div class="form-group">
+                    <label for="{{ form.ville.id_for_label }}">{{ form.ville.label }}</label>
+                    {{ form.ville }}
                 </div>
-                <div class="col-md-6">
-                    <div class="form-group">
-                        <label for="{{ form.quartier.id_for_label }}">{{ form.quartier.label }}</label>
-                        {{ form.quartier }}
-                    </div>
+                <div class="form-group">
+                    <label for="{{ form.quartier.id_for_label }}">{{ form.quartier.label }}</label>
+                    {{ form.quartier }}
                 </div>
-                <div class="col-md-6"><div class="form-group"><label>{% translate "Commune" %}</label>{{ form.commune }}</div></div>
-                <div class="col-md-6"><div class="form-group"><label>{% translate "Latitude" %}</label>{{ form.latitude }}</div></div>
-                <div class="col-md-6"><div class="form-group"><label>{% translate "Longitude" %}</label>{{ form.longitude }}</div></div>
-                <div class="col-md-6"><div class="form-group"><label>{% translate "Distance université (km)" %}</label>{{ form.distance_universite }}</div></div>
-                <div class="col-md-6"><div class="form-group"><label>{% translate "Distance hôpital (km)" %}</label>{{ form.distance_hopital }}</div></div>
-                <div class="col-md-6"><div class="form-group"><label>{{ form.eau }} {% translate "Eau disponible" %}</label></div></div>
-                <div class="col-md-6"><div class="form-group"><label>{{ form.electricite }} {% translate "Électricité disponible" %}</label></div></div>
+                <div class="form-group">
+                    <label for="{{ form.latitude.id_for_label }}">{% translate "Latitude GPS" %}</label>
+                    {{ form.latitude }}
+                    {% if form.latitude.errors %}<div class="mr-error">{{ form.latitude.errors }}</div>{% endif %}
+                </div>
+                <div class="form-group">
+                    <label for="{{ form.longitude.id_for_label }}">{% translate "Longitude GPS" %}</label>
+                    {{ form.longitude }}
+                    {% if form.longitude.errors %}<div class="mr-error">{{ form.longitude.errors }}</div>{% endif %}
+                </div>
             </div>
+
         </fieldset>
 
-        <!-- Section: Caractéristiques -->
+        <!-- Caractéristiques -->
         <fieldset class="form-section">
             <legend>🏠 {% translate "Caractéristiques de la Propriété" %}</legend>
-            
-            <div class="row">
-                <div class="col-md-3">
-                    <div class="form-group">
-                        <label for="{{ form.type_logement.id_for_label }}">{{ form.type_logement.label }}</label>
-                        {{ form.type_logement }}
-                    </div>
-                </div>
-                <div class="col-md-3">
-                    <div class="form-group">
-                        <label for="{{ form.surface.id_for_label }}">{{ form.surface.label }}</label>
-                        {{ form.surface }}
-                    </div>
-                </div>
-                <div class="col-md-3">
-                    <div class="form-group">
-                        <label for="{{ form.nombre_chambres.id_for_label }}">{{ form.nombre_chambres.label }}</label>
-                        {{ form.nombre_chambres }}
-                    </div>
-                </div>
-                <div class="col-md-3">
-                    <div class="form-group">
-                        <label for="{{ form.nombre_salles_bain.id_for_label }}">{{ form.nombre_salles_bain.label }}</label>
-                        {{ form.nombre_salles_bain }}
-                    </div>
-                </div>
-            </div>
 
-            <div class="row">
+            <div class="mr-grid mr-grid--4">
+                <div class="form-group">
+                    <label for="{{ form.type_logement.id_for_label }}">{{ form.type_logement.label }}</label>
+                    {{ form.type_logement }}
+                </div>
+                <div class="form-group">
+                    <label for="{{ form.surface.id_for_label }}">{{ form.surface.label }}</label>
+                    {{ form.surface }}
+                </div>
+                <div class="form-group">
+                    <label for="{{ form.nombre_chambres.id_for_label }}">{{ form.nombre_chambres.label }}</label>
+                    {{ form.nombre_chambres }}
+                </div>
+                <div class="form-group">
+                    <label for="{{ form.nombre_salles_bain.id_for_label }}">{{ form.nombre_salles_bain.label }}</label>
+                    {{ form.nombre_salles_bain }}
+                </div>
                 {% if form.etage %}
-                    <div class="col-md-3">
-                        <div class="form-group">
-                            <label for="{{ form.etage.id_for_label }}">{{ form.etage.label }}</label>
-                            {{ form.etage }}
-                        </div>
-                    </div>
-                {% endif %}
-                {% if form.meuble %}
-                    <div class="col-md-3">
-                        <div class="form-group">
-                            <label for="{{ form.meuble.id_for_label }}">
-                                {{ form.meuble }}
-                                {{ form.meuble.label }}
-                            </label>
-                        </div>
+                    <div class="form-group">
+                        <label for="{{ form.etage.id_for_label }}">{{ form.etage.label }}</label>
+                        {{ form.etage }}
                     </div>
                 {% endif %}
                 {% if form.disponible_depuis %}
-                    <div class="col-md-6">
-                        <div class="form-group">
-                            <label for="{{ form.disponible_depuis.id_for_label }}">{{ form.disponible_depuis.label }}</label>
-                            {{ form.disponible_depuis }}
-                        </div>
+                    <div class="form-group">
+                        <label for="{{ form.disponible_depuis.id_for_label }}">{{ form.disponible_depuis.label }}</label>
+                        {{ form.disponible_depuis }}
                     </div>
                 {% endif %}
             </div>
+
+            {% if form.meuble %}
+                <div class="checkbox-group checkbox-group--spaced">
+                    <div class="checkbox-item">
+                        {{ form.meuble }}
+                        <label for="{{ form.meuble.id_for_label }}">🛋️ {{ form.meuble.label }}</label>
+                    </div>
+                </div>
+            {% endif %}
         </fieldset>
 
-        <!-- Section: Tarification Résidence -->
+        <!-- Tarification -->
         <fieldset class="form-section">
             <legend>💰 {% translate "Tarification et Conditions" %}</legend>
-            
-            <div class="row">
-                <div class="col-md-6">
-                    <div class="form-group">
-                        <label for="{{ form.prix_par_nuit.id_for_label }}">{{ form.prix_par_nuit.label }}</label>
-                        {{ form.prix_par_nuit }}
-                        {% if form.prix_par_nuit.errors %}
-                            <div class="alert alert-danger small mt-2">{{ form.prix_par_nuit.errors }}</div>
-                        {% endif %}
-                        <small style="color: #6b7280;">{% translate "Tarif journalier obligatoire pour les réservations" %}</small>
-                    </div>
+
+            <div class="mr-grid">
+                <div class="form-group">
+                    <label for="{{ form.prix_par_nuit.id_for_label }}">{{ form.prix_par_nuit.label }}</label>
+                    {{ form.prix_par_nuit }}
+                    {% if form.prix_par_nuit.errors %}<div class="mr-error">{{ form.prix_par_nuit.errors }}</div>{% endif %}
+                    <small class="mr-hint">{% translate "Tarif journalier obligatoire pour les réservations" %}</small>
                 </div>
             </div>
 
-            <div class="row">
-                <div class="col-md-3">
-                    <div class="form-group">
-                        <label for="{{ form.duree_min_bail.id_for_label }}">{% translate "Durée minimale de location (jours)" %}</label>
-                        {{ form.duree_min_bail }}
-                    </div>
+            <div class="mr-grid">
+                <div class="form-group">
+                    <label for="{{ form.duree_min_bail.id_for_label }}">{% translate "Durée minimale de location (jours)" %}</label>
+                    {{ form.duree_min_bail }}
                 </div>
-                <div class="col-md-6">
-                    <div class="form-group">
-                        <label for="{{ form.type_charge.id_for_label }}">{{ form.type_charge.label }}</label>
-                        {{ form.type_charge }}
-                    </div>
+                <div class="form-group">
+                    <label for="{{ form.type_charge.id_for_label }}">{{ form.type_charge.label }}</label>
+                    {{ form.type_charge }}
                 </div>
             </div>
         </fieldset>
 
-        <!-- Section: Équipements -->
+        <!-- Équipements -->
         <fieldset class="form-section">
             <legend>✨ {% translate "Équipements & Services" %}</legend>
-            
+
             <div class="checkbox-group">
                 {% if form.wifi %}
-                    <div class="checkbox-item">
-                        {{ form.wifi }}
-                        <label for="{{ form.wifi.id_for_label }}">{% translate "WiFi" %}</label>
-                    </div>
+                    <div class="checkbox-item">{{ form.wifi }}<label for="{{ form.wifi.id_for_label }}">{% translate "WiFi" %}</label></div>
                 {% endif %}
                 {% if form.climatisation %}
-                    <div class="checkbox-item">
-                        {{ form.climatisation }}
-                        <label for="{{ form.climatisation.id_for_label }}">{% translate "Climatisation" %}</label>
-                    </div>
+                    <div class="checkbox-item">{{ form.climatisation }}<label for="{{ form.climatisation.id_for_label }}">{% translate "Climatisation" %}</label></div>
                 {% endif %}
                 {% if form.garage %}
-                    <div class="checkbox-item">
-                        {{ form.garage }}
-                        <label for="{{ form.garage.id_for_label }}">{% translate "Garage" %}</label>
-                    </div>
+                    <div class="checkbox-item">{{ form.garage }}<label for="{{ form.garage.id_for_label }}">{% translate "Garage" %}</label></div>
                 {% endif %}
                 {% if form.jardin %}
-                    <div class="checkbox-item">
-                        {{ form.jardin }}
-                        <label for="{{ form.jardin.id_for_label }}">{% translate "Jardin" %}</label>
-                    </div>
+                    <div class="checkbox-item">{{ form.jardin }}<label for="{{ form.jardin.id_for_label }}">{% translate "Jardin" %}</label></div>
                 {% endif %}
                 {% if form.piscine %}
-                    <div class="checkbox-item">
-                        {{ form.piscine }}
-                        <label for="{{ form.piscine.id_for_label }}">{% translate "Piscine" %}</label>
-                    </div>
+                    <div class="checkbox-item">{{ form.piscine }}<label for="{{ form.piscine.id_for_label }}">{% translate "Piscine" %}</label></div>
                 {% endif %}
                 {% if form.cuisine_equipee %}
-                    <div class="checkbox-item">
-                        {{ form.cuisine_equipee }}
-                        <label for="{{ form.cuisine_equipee.id_for_label }}">{% translate "Cuisine équipée" %}</label>
-                    </div>
+                    <div class="checkbox-item">{{ form.cuisine_equipee }}<label for="{{ form.cuisine_equipee.id_for_label }}">{% translate "Cuisine équipée" %}</label></div>
                 {% endif %}
                 {% if form.ascenseur %}
-                    <div class="checkbox-item">
-                        {{ form.ascenseur }}
-                        <label for="{{ form.ascenseur.id_for_label }}">{% translate "Ascenseur" %}</label>
-                    </div>
+                    <div class="checkbox-item">{{ form.ascenseur }}<label for="{{ form.ascenseur.id_for_label }}">{% translate "Ascenseur" %}</label></div>
                 {% endif %}
                 {% if form.gardien %}
-                    <div class="checkbox-item">
-                        {{ form.gardien }}
-                        <label for="{{ form.gardien.id_for_label }}">{% translate "Gardien" %}</label>
-                    </div>
+                    <div class="checkbox-item">{{ form.gardien }}<label for="{{ form.gardien.id_for_label }}">{% translate "Gardien" %}</label></div>
                 {% endif %}
                 {% if form.securite %}
-                    <div class="checkbox-item">
-                        {{ form.securite }}
-                        <label for="{{ form.securite.id_for_label }}">{% translate "Sécurité" %}</label>
-                    </div>
+                    <div class="checkbox-item">{{ form.securite }}<label for="{{ form.securite.id_for_label }}">{% translate "Sécurité" %}</label></div>
                 {% endif %}
                 {% if form.buanderie %}
-                    <div class="checkbox-item">
-                        {{ form.buanderie }}
-                        <label for="{{ form.buanderie.id_for_label }}">{% translate "Buanderie" %}</label>
-                    </div>
+                    <div class="checkbox-item">{{ form.buanderie }}<label for="{{ form.buanderie.id_for_label }}">{% translate "Buanderie" %}</label></div>
                 {% endif %}
             </div>
         </fieldset>
 
-        <!-- Section: Photos -->
-        <div class="photo-section">
+        <!-- Photos -->
+        <section class="photo-section">
             <h2>📸 {% translate "Photos" %}</h2>
-            <p style="color: #6b7280; margin-bottom: 20px;">{% translate "Ajoutez ou modifiez les photos de votre propriété" %}</p>
+            <p class="section-help">{% translate "Ajoutez ou modifiez les photos de votre propriété" %}</p>
             {{ formset.management_form }}
-            <div style="margin-top: 20px;">
-                {% for photo_form in formset %}
-                    {% if photo_form.instance.pk or forloop.last %}
-                    <div style="background: #f9fafb; padding: 15px; border-radius: 8px; margin-bottom: 10px;">
+            {% for photo_form in formset %}
+                {% if photo_form.instance.pk or forloop.last %}
+                    <div class="media-item">
+                        {% for hidden in photo_form.hidden_fields %}{{ hidden }}{% endfor %}
+                        {{ photo_form.alt_text.as_hidden }}{{ photo_form.order.as_hidden }}
                         {% if photo_form.instance.image %}
-                            <img src="{{ photo_form.instance.image.url }}" alt="{% translate 'Photo' %}" style="width: 100px; height: 100px; object-fit: cover; border-radius: 6px; margin-bottom: 10px;">
-                            <small style="color: #6b7280; display: block; margin-bottom: 8px;">{% translate "Photo actuelle" %}</small>
+                            <img src="{{ photo_form.instance.image.url }}" alt="{% translate 'Photo' %}" loading="lazy">
+                            <small class="media-item__caption">{% translate "Photo actuelle" %}</small>
                         {% endif %}
                         {{ photo_form.image }}
                         {% if photo_form.DELETE %}
-                            <label style="margin-top: 8px; display: flex; gap: 8px; align-items: center; font-weight: normal;">
+                            <label class="media-delete" for="{{ photo_form.DELETE.id_for_label }}">
                                 {{ photo_form.DELETE }}
-                                <span style="color: #ef4444;">{% translate "Supprimer" %}</span>
+                                <span>{% translate "Supprimer" %}</span>
                             </label>
                         {% endif %}
                     </div>
-                    {% endif %}
-                {% endfor %}
-            </div>
-        </div>
+                {% endif %}
+            {% endfor %}
+        </section>
 
-        <!-- Section: Vidéos -->
-        <div class="photo-section">
+        <!-- Vidéos -->
+        <section class="photo-section">
             <h2>🎬 {% translate "Vidéos" %}</h2>
-            <p style="color: #6b7280; margin-bottom: 20px;">{% translate "Ajoutez des vidéos de présentation (optionnel)" %}</p>
+            <p class="section-help">{% translate "Ajoutez des vidéos de présentation (optionnel)" %}</p>
             {{ video_formset.management_form }}
-            <div style="margin-top: 20px;">
-                {% for video_form in video_formset %}
-                    {% if video_form.instance.pk or forloop.last %}
-                    <div style="background: #f9fafb; padding: 15px; border-radius: 8px; margin-bottom: 10px;">
+            {% for video_form in video_formset %}
+                {% if video_form.instance.pk or forloop.last %}
+                    <div class="media-item">
+                        {% for hidden in video_form.hidden_fields %}{{ hidden }}{% endfor %}
+                        {{ video_form.description.as_hidden }}{{ video_form.order.as_hidden }}
                         {{ video_form.video }}
-                        {% if video_form.titre %}
-                            {{ video_form.titre }}
-                        {% endif %}
+                        {% if video_form.titre %}{{ video_form.titre }}{% endif %}
                         {% if video_form.DELETE %}
-                            <label style="margin-top: 8px; display: flex; gap: 8px; align-items: center; font-weight: normal;">
+                            <label class="media-delete" for="{{ video_form.DELETE.id_for_label }}">
                                 {{ video_form.DELETE }}
-                                <span style="color: #ef4444;">{% translate "Supprimer" %}</span>
+                                <span>{% translate "Supprimer" %}</span>
                             </label>
                         {% endif %}
                     </div>
-                    {% endif %}
-                {% endfor %}
-            </div>
-        </div>
+                {% endif %}
+            {% endfor %}
+        </section>
 
         <!-- Actions -->
         <div class="form-actions">
-            <a href="{% url 'logement:detail_logement' logement.id %}" class="btn btn-secondary">
-                ← {% translate "Annuler" %}
-            </a>
-            <button type="submit" class="btn btn-primary">
-                ✅ {% translate "Enregistrer les modifications" %}
-            </button>
+            <a href="{% url 'logement:detail_logement' logement.id %}" class="btn btn-secondary">← {% translate "Annuler" %}</a>
+            <button type="submit" class="btn btn-primary">✅ {% translate "Enregistrer les modifications" %}</button>
         </div>
     </form>
 </div>

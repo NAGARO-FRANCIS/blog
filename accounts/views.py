@@ -25,6 +25,7 @@ from django.utils.translation import gettext as _
 from django.views.i18n import set_language as django_set_language
 from .models import Profile, DocumentVerification, VerificationLog, ProfileVerification, Subscription
 from .forms import SignUpForm, ProfessionalSignUpForm, AccountTypeForm, ProfileEditForm, IndividuRoleForm
+from .sms import send_sms
 from django.contrib import messages
 import logging
 from django.http import FileResponse, Http404, HttpResponseRedirect, JsonResponse
@@ -61,7 +62,7 @@ def _professional_dashboard_data(user, account_type):
         Logement.objects.filter(
             proprietaire=user,
             account_type=account_type,
-        ).order_by('titre')
+        ).order_by('-created_at', '-pk')
     )
     logement_ids = [logement.pk for logement in logements]
     reservations = Reservation.objects.filter(
@@ -119,6 +120,7 @@ def _professional_dashboard_data(user, account_type):
         'note_moyenne': reviews.aggregate(average=Avg('note_logement'))['average'] or 0,
         'nb_avis': reviews.count(),
         'available_today': available_today,
+        'mes_annonces': logements[:5],
         'recent_reservations': reservations.select_related(
             'logement',
             'client_user',
@@ -147,18 +149,6 @@ class PasswordChangeView(DjangoPasswordChangeView):
 
     def get_success_url(self):
         return reverse('accounts:password_change_done')
-
-
-def send_sms(phone_number: str, message: str):
-    """Envoie un SMS; le backend console est réservé au développement."""
-    backend = getattr(settings, 'SMS_BACKEND', '')
-    if backend in ('', 'console') and settings.DEBUG:
-        logger.info(f"[SMS -> {phone_number}] {message}")
-        print(f"[SMS -> {phone_number}] {message}")
-        return True
-
-    logger.error('Aucun fournisseur SMS de production n’est configuré; message non envoyé.')
-    return False
 
 
 def get_file_hash(file_obj):

@@ -1,5 +1,6 @@
 import io
 import importlib
+import json
 import os
 from smtplib import SMTPException
 import tempfile
@@ -586,6 +587,8 @@ class AccountActivationTests(TestCase):
         self.assertContains(response, 'Vous pouvez publier des annonces sans restriction')
 
     def test_residence_dashboard_renders_without_professional_profile(self):
+        from logement.models import Logement
+
         user = User.objects.create_user(
             username='residence_without_professional_profile',
             email='residence.dashboard@example.com',
@@ -593,12 +596,22 @@ class AccountActivationTests(TestCase):
         )
         user.profile.account_type = 'residence'
         user.profile.save(update_fields=['account_type'])
+        listing = Logement.objects.create(
+            titre='Résidence affichée sur le dashboard',
+            description='Description test',
+            ville='Abidjan',
+            account_type='residence',
+            proprietaire=user,
+        )
         self.client.force_login(user)
 
         response = self.client.get(reverse('accounts:dashboard_residence'))
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Ma Résidence')
+        self.assertContains(response, 'Mes annonces')
+        self.assertContains(response, listing.titre)
+        self.assertContains(response, reverse('logement:mes_logements'))
         for route_name in (
             'logement:gestion_logements',
             'logement:calendrier_reservations',
@@ -642,6 +655,12 @@ class AccountActivationTests(TestCase):
 
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(response, 'Compte vérifié')
+                profile_link = f'href="{reverse("accounts:profil")}"'.encode()
+                reservations_link = f'href="{reverse("logement:mes_reservations")}"'.encode()
+                self.assertLess(
+                    response.content.index(profile_link),
+                    response.content.index(reservations_link),
+                )
                 self.client.logout()
 
     def test_profile_page_for_other_user_shows_follow_button(self):
@@ -958,6 +977,36 @@ class AccountActivationTests(TestCase):
     def test_console_sms_cannot_verify_a_phone_in_production(self):
         self.assertFalse(send_sms('+22501020304', 'Code de test'))
 
+    @override_settings(
+        DEBUG=False,
+        SMS_BACKEND='zavudev',
+        ZAVUDEV_API_KEY='test-api-key',
+    )
+    @mock.patch('accounts.sms.urlopen')
+    def test_zavudev_sms_uses_server_credentials_and_documented_payload(self, urlopen_mock):
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = b'{"message":{"id":"msg_123"}}'
+        urlopen_mock.return_value = response
+
+        self.assertTrue(send_sms('+22501020304', 'Votre code : 123456'))
+
+        request = urlopen_mock.call_args.args[0]
+        self.assertEqual(request.full_url, 'https://api.zavu.dev/v1/messages')
+        headers = {name.lower(): value for name, value in request.header_items()}
+        self.assertEqual(headers['authorization'], 'Bearer test-api-key')
+        self.assertEqual(headers['content-type'], 'application/json')
+        self.assertEqual(json.loads(request.data), {
+            'to': '+22501020304',
+            'text': 'Votre code : 123456',
+            'channel': 'sms',
+        })
+
+    @override_settings(DEBUG=False, SMS_BACKEND='zavudev', ZAVUDEV_API_KEY='')
+    @mock.patch('accounts.sms.urlopen')
+    def test_zavudev_sms_fails_without_api_key(self, urlopen_mock):
+        self.assertFalse(send_sms('+22501020304', 'Code de test'))
+        urlopen_mock.assert_not_called()
+
     @mock.patch('accounts.views.send_sms', return_value=True)
     def test_resend_phone_code_refuses_ambiguous_phone_number(self, send_sms_mock):
         users = [
@@ -1080,7 +1129,11 @@ class ProfessionalDashboardConsistencyTests(TestCase):
         self.assertEqual(response.context['note_moyenne'], 5)
         self.assertEqual(response.context['nb_avis'], 1)
         self.assertEqual(response.context['recent_reservations'][0].pk, reservation.pk)
+        self.assertEqual(response.context['mes_annonces'][0].pk, logement.pk)
         self.assertContains(response, 'Aminata Diallo')
+        self.assertContains(response, 'Mes annonces')
+        self.assertContains(response, logement.titre)
+        self.assertContains(response, reverse('logement:mes_logements'))
         self.assertContains(response, 'En séjour')
         self.assertContains(response, reverse('logement:mes_paiements'))
         self.assertContains(response, reverse('logement:statistiques'))

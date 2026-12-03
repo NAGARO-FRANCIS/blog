@@ -8,6 +8,7 @@ import os
 from dotenv import load_dotenv
 from django.utils.csp import CSP
 
+
 # ---------------------------------------------------------------------------
 # Chemins et variables d'environnement
 # ---------------------------------------------------------------------------
@@ -19,6 +20,9 @@ PROJECT_DIR = Path(__file__).resolve().parent
 load_dotenv(PROJECT_DIR / '.env.local')
 load_dotenv(PROJECT_DIR / '.env')
 load_dotenv(BASE_DIR / '.env')
+
+SMS_BACKEND = os.getenv('SMS_BACKEND', 'console').strip().lower()
+ZAVUDEV_API_KEY = os.getenv('ZAVUDEV_API_KEY', '').strip()
 
 # ---------------------------------------------------------------------------
 # Sécurité de base

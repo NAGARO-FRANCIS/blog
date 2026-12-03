@@ -82,6 +82,10 @@
         <section class="dr-section">
             <h2 class="dr-section__title">{% translate "Actions rapides" %}</h2>
             <div class="dr-actions">
+                <a href="{% url 'logement:mes_logements' %}" class="dr-action">
+                    <span class="dr-action__icon">📋</span>
+                    <span>{% translate "Mes annonces" %}</span>
+                </a>
                 <a href="{% url 'logement:ajouter_logement' %}" class="dr-action">
                     <span class="dr-action__icon">＋</span>
                     <span>{% translate "Ajouter un logement" %}</span>
@@ -98,6 +102,34 @@
                     <span class="dr-action__icon">⚙</span>
                     <span>{% translate "Paramètres" %}</span>
                 </a>
+            </div>
+        </section>
+
+        <section class="dr-section" aria-labelledby="dr-listings-title">
+            <div class="dr-section__row">
+                <h2 class="dr-section__title" id="dr-listings-title">{% translate "Mes annonces" %}</h2>
+                <a href="{% url 'logement:mes_logements' %}" class="dr-link">{% translate "Voir toutes" %} →</a>
+            </div>
+            <div class="dr-card">
+                {% if mes_annonces %}
+                    {% for logement in mes_annonces %}
+                        <article class="dr-listing {% if not forloop.last %}dr-listing--border{% endif %}">
+                            <div class="dr-listing__details">
+                                <strong>{{ logement.titre }}</strong>
+                                <span>{{ logement.quartier|default:logement.ville }}{% if logement.quartier %}, {{ logement.ville }}{% endif %}</span>
+                            </div>
+                            <div class="dr-listing__actions">
+                                <a href="{% url 'logement:detail_logement' logement.id %}" class="dr-link">{% translate "Voir" %}</a>
+                                <a href="{% url 'logement:modifier_logement' logement.id %}" class="dr-link">{% translate "Modifier" %}</a>
+                            </div>
+                        </article>
+                    {% endfor %}
+                {% else %}
+                    <div class="dr-empty">
+                        {% translate "Vous n’avez pas encore publié de logement." %}
+                        <a href="{% url 'logement:ajouter_logement' %}" class="dr-link">{% translate "Ajouter un logement" %}</a>
+                    </div>
+                {% endif %}
             </div>
         </section>
 
@@ -356,6 +388,12 @@
 .dr-reservation__guest { margin: 0 0 4px; color: var(--dr-text); font-size: .9rem; font-weight: 700; }
 .dr-reservation__dates { margin: 0; color: var(--dr-muted); font-size: .78rem; }
 .dr-reservation__amount { color: var(--ci-green-dk); font-size: .84rem; font-weight: 700; white-space: nowrap; }
+.dr-listing { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; }
+.dr-listing--border { border-bottom: 1px solid var(--dr-border); }
+.dr-listing__details { display: grid; gap: 4px; min-width: 0; }
+.dr-listing__details strong { overflow-wrap: anywhere; color: var(--dr-text); font-size: .9rem; }
+.dr-listing__details span { color: var(--dr-muted); font-size: .78rem; }
+.dr-listing__actions { display: flex; flex: 0 0 auto; gap: 14px; }
 .dr-status { padding: 5px 9px; border: 1px solid transparent; border-radius: 999px; font-size: .75rem; white-space: nowrap; }
 .dr-status--confirmed { background: var(--ci-green-lt); border-color: #a7d7b8; color: var(--ci-green-dk); }
 .dr-status--checked_in { background: #dbeafe; border-color: #bfdbfe; color: #1e40af; }
@@ -424,6 +462,8 @@
     .dr-actions { grid-template-columns: repeat(2, 1fr); }
     .dr-header { flex-direction: column; align-items: flex-start; gap: 12px; }
     .dr-reservation { align-items: flex-start; flex-wrap: wrap; }
+    .dr-listing { align-items: flex-start; flex-direction: column; }
+    .dr-listing__actions { width: 100%; justify-content: flex-start; }
 }
 </style>
 {% endblock %}

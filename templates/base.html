@@ -167,6 +167,7 @@
                         {% endif %}
                     {% endif %}
                     <li><a href="{% url 'accounts:dashboard' %}">📊 {% translate "Dashboard" %}</a></li>
+                    <li><a href="{% url 'accounts:profil' %}">👤 {% translate "Profil" %}</a></li>
                     {% if establishment_can_view_reservations %}
                         <li><a href="{% url 'logement:mes_reservations' %}">🛎️ {% translate "Réservations établissement" %}</a></li>
                     {% endif %}
@@ -192,7 +193,6 @@
                         <a href="{% url 'accounts:notifications' %}">🔔 {% translate "Notifications" %}<span class="notification-badge js-notif-badge">0</span></a>
                     </li>
                     <li><a href="{% url 'logement:mes_reservations_client' %}">🛏️ {% translate "Mes réservations" %}</a></li>
-                    <li><a href="{% url 'accounts:profil' %}">👤 {% translate "Profil" %}</a></li>
                     <li><a href="{% url 'accounts:rechercher_profils' %}">🔎 {% translate "Rechercher des profils" %}</a></li>
                     <li><a href="{% url 'accounts:logout' %}">🚪 {% translate "Déconnexion" %}</a></li>
                     {% endif %}

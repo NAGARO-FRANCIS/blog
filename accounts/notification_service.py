@@ -5,6 +5,7 @@ from django.contrib.auth.models import User
 from django.core.mail import send_mail
 
 from .models import Notification
+from .sms import send_sms
 
 
 logger = logging.getLogger(__name__)
@@ -33,11 +34,8 @@ def _phone(user):
 def _send_sms(user, message):
     phone = _phone(user)
     if not phone:
-        return
-    if getattr(settings, 'SMS_BACKEND', 'console') in ('', 'console'):
-        logger.info('[SMS -> %s] %s', phone, message)
-        return
-    logger.warning('SMS_BACKEND configuré mais aucun fournisseur SMS n’est intégré.')
+        return False
+    return send_sms(phone, message)
 
 
 def notify_user(user, notification_type, title, message, actor=None,

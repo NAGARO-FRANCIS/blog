@@ -2,6 +2,7 @@
 {% load i18n static %}
 
 {% block title %}{{ logement.titre }} — Ivoire Connect{% endblock %}
+{% block extra_css %}{{ block.super }}{% if map_location %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endif %}{% endblock %}
 
 {% block content %}
 
@@ -71,6 +72,39 @@
                 </div>
                 <h1 class="dl-title">{{ logement.titre }}</h1>
                 <p class="dl-location">📍 {{ logement.ville }}{% if logement.quartier %}, {{ logement.quartier }}{% endif %}</p>
+            </section>
+
+            <section class="dl-section" aria-labelledby="dl-location-title">
+                <h2 class="dl-section__title" id="dl-location-title">{% translate "Localisation et itinéraire" %}</h2>
+                {% if map_location %}
+                    <p class="dl-desc">📍 {% if logement.quartier %}{{ logement.quartier }}, {% endif %}{% if logement.commune %}{{ logement.commune }}, {% endif %}{{ logement.ville }}</p>
+                    <div
+                        id="listing-location-map"
+                        class="dl-location-map"
+                        data-title="{{ logement.titre }}"
+                        data-lat="{{ map_location.lat }}"
+                        data-lng="{{ map_location.lng }}"
+                        role="region"
+                        aria-label="{% translate 'Carte interactive de l’emplacement du logement' %}"
+                    ></div>
+                    <div class="dl-location-actions">
+                        <a
+                            class="dl-btn dl-btn--primary"
+                            href="https://www.google.com/maps/dir/?api=1&amp;destination={{ map_location.lat }},{{ map_location.lng }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >{% translate "Ouvrir l’itinéraire dans Google Maps" %}</a>
+                    </div>
+                    <p class="dl-location-hint">{% translate "Google Maps peut utiliser votre position actuelle comme point de départ." %}</p>
+                {% else %}
+                    <p class="dl-desc">{% translate "Les coordonnées exactes ne sont pas encore renseignées. La carte ne peut donc pas indiquer précisément l’adresse." %}</p>
+                    <a
+                        class="dl-btn dl-btn--primary"
+                        href="https://www.google.com/maps/search/?api=1&amp;query={% if logement.quartier %}{{ logement.quartier|urlencode }}%2C{% endif %}{% if logement.commune %}{{ logement.commune|urlencode }}%2C{% endif %}{{ logement.ville|urlencode }}"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >{% translate "Rechercher ce quartier dans Google Maps" %}</a>
+                {% endif %}
             </section>
 
             <!-- Établissement et autres catégories -->
@@ -473,6 +507,9 @@
 
 .dl-title { margin-bottom: 8px; font: 700 clamp(1.4rem, 2.8vw, 1.9rem)/1.2 'Bricolage Grotesque', 'Figtree', sans-serif; letter-spacing: -.01em; }
 .dl-location { color: var(--dl-muted); font-weight: 500; }
+.dl-location-map { width: 100%; height: 340px; margin-top: 0.8rem; border: 1px solid var(--dl-border); border-radius: 12px; z-index: 0; }
+.dl-location-actions { display: flex; margin-top: 0.8rem; }
+.dl-location-hint { margin-top: 0.5rem; color: var(--dl-muted); font-size: 13px; }
 
 .dl-desc { line-height: 1.7; }
 .dl-desc p + p { margin-top: 0.75rem; }
@@ -714,5 +751,24 @@
     });
 })();
 </script>
+{% if map_location %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    const locationMapElement = document.getElementById('listing-location-map');
+    const location = [
+        Number(locationMapElement.dataset.lat),
+        Number(locationMapElement.dataset.lng)
+    ];
+    const locationMap = L.map(locationMapElement).setView(location, 15);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19
+    }).addTo(locationMap);
+    const locationMarker = L.marker(location).addTo(locationMap);
+    const popupTitle = document.createElement('span');
+    popupTitle.textContent = locationMapElement.dataset.title;
+    locationMarker.bindPopup(popupTitle);
+</script>
+{% endif %}
 
 {% endblock %}

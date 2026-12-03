@@ -23,8 +23,10 @@ from .models import (
     Etablissement,
     InvitationEmployeEtablissement,
     Paiement,
+    PhotoLogement,
     Reservation,
     Logement,
+    VideoLogement,
 )
 from .views import _apply_logement_filters
 
@@ -123,6 +125,73 @@ class PublicationVerificationTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn('etablissement_form', response.context)
+
+    def test_owner_can_update_listing_with_existing_photo_and_video(self):
+        owner = self.create_verified_residence_owner(establishment_verified=True)
+        logement = Logement.objects.create(
+            titre='Studio avant modification',
+            description='Ancienne description',
+            ville='Abidjan',
+            quartier='Cocody',
+            account_type='residence',
+            prix_par_nuit=10000,
+            proprietaire=owner,
+        )
+        photo = PhotoLogement.objects.create(
+            logement=logement,
+            alt_text='Façade',
+        )
+        video = VideoLogement.objects.create(
+            logement=logement,
+            titre='Visite',
+            description='Description vidéo',
+        )
+        self.client.force_login(owner)
+
+        edit_url = reverse('logement:modifier_logement', args=[logement.id])
+        get_response = self.client.get(edit_url)
+        self.assertContains(get_response, f'name="photos-0-id" value="{photo.id}"')
+        self.assertContains(get_response, f'name="videos-0-id" value="{video.id}"')
+
+        response = self.client.post(edit_url, {
+            'titre': 'Studio après modification',
+            'description': 'Nouvelle description',
+            'ville': 'Abidjan',
+            'quartier': 'Cocody',
+            'latitude': '5.3364',
+            'longitude': '-4.0267',
+            'type_logement': 'studio',
+            'prix_par_nuit': '12000',
+            'photos-TOTAL_FORMS': '4',
+            'photos-INITIAL_FORMS': '1',
+            'photos-MIN_NUM_FORMS': '0',
+            'photos-MAX_NUM_FORMS': '20',
+            'photos-0-id': str(photo.id),
+            'photos-0-logement': str(logement.id),
+            'photos-0-alt_text': photo.alt_text,
+            'photos-0-order': str(photo.order),
+            'videos-TOTAL_FORMS': '4',
+            'videos-INITIAL_FORMS': '1',
+            'videos-MIN_NUM_FORMS': '0',
+            'videos-MAX_NUM_FORMS': '10',
+            'videos-0-id': str(video.id),
+            'videos-0-logement': str(logement.id),
+            'videos-0-titre': video.titre,
+            'videos-0-description': video.description,
+            'videos-0-order': str(video.order),
+        })
+
+        self.assertRedirects(response, reverse('logement:detail_logement', args=[logement.id]))
+        logement.refresh_from_db()
+        photo.refresh_from_db()
+        video.refresh_from_db()
+        self.assertEqual(logement.titre, 'Studio après modification')
+        self.assertEqual(logement.prix_par_nuit, 12000)
+        self.assertEqual(str(logement.latitude), '5.336400')
+        self.assertEqual(str(logement.longitude), '-4.026700')
+        self.assertEqual(photo.alt_text, 'Façade')
+        self.assertEqual(video.titre, 'Visite')
+        self.assertEqual(video.description, 'Description vidéo')
 
     def test_owner_can_publish_multiple_listings_and_find_add_button_again(self):
         owner = User.objects.create_user(
@@ -798,6 +867,8 @@ class ReservationSecurityTests(TestCase):
         self.assertTrue(residence_form.fields['prix_par_nuit'].required)
         self.assertEqual(str(residence_form.fields['prix_par_nuit'].min_value), '0.01')
         self.assertEqual(residence_form.fields['prix_par_nuit'].label, 'Prix par jour')
+        self.assertIn('latitude', residence_form.fields)
+        self.assertIn('longitude', residence_form.fields)
         self.assertNotIn('prix_par_mois', residence_form.fields)
         self.assertNotIn('caution_mois', residence_form.fields)
         self.assertNotIn('frais_agence', residence_form.fields)
@@ -2022,6 +2093,71 @@ class AvisLogementTests(TestCase):
 
 
 class RechercheLogementTests(TestCase):
+    def test_detail_logement_ignore_les_medias_sans_fichier(self):
+        logement = Logement.objects.create(
+            titre='Annonce avec médias incomplets',
+            description='Description test',
+            ville='Abidjan',
+        )
+        PhotoLogement.objects.create(logement=logement)
+        VideoLogement.objects.create(logement=logement)
+
+        response = self.client.get(
+            reverse('logement:detail_logement', args=[logement.pk]),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Aucune photo disponible')
+
+    def test_detail_logement_affiche_la_carte_et_un_lien_itineraire(self):
+        owner = User.objects.create_user(
+            username='geolocated_listing_owner',
+            password='StrongPassword123!',
+        )
+        logement = Logement.objects.create(
+            titre='Résidence géolocalisée',
+            description='Description test',
+            ville='Abidjan',
+            quartier='Angré',
+            account_type='residence',
+            latitude='5.336400',
+            longitude='-4.026700',
+            proprietaire=owner,
+        )
+
+        response = self.client.get(
+            reverse('logement:detail_logement', args=[logement.pk]),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'listing-location-map')
+        self.assertContains(response, 'google.com/maps/dir/')
+        self.assertContains(response, '5.3364')
+        self.assertContains(response, '-4.0267')
+
+    def test_detail_logement_sans_coordonnees_propose_une_recherche_approximative(self):
+        owner = User.objects.create_user(
+            username='listing_without_coordinates_owner',
+            password='StrongPassword123!',
+        )
+        logement = Logement.objects.create(
+            titre='Résidence sans coordonnées',
+            description='Description test',
+            ville='Abidjan',
+            quartier='Cocody',
+            account_type='residence',
+            proprietaire=owner,
+        )
+
+        response = self.client.get(
+            reverse('logement:detail_logement', args=[logement.pk]),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'listing-location-map')
+        self.assertContains(response, 'google.com/maps/search/')
+        self.assertContains(response, 'coordonnées exactes ne sont pas encore renseignées')
+
     def test_accueil_affiche_une_carte_pour_les_logements_geolocalises(self):
         logement = Logement.objects.create(
             titre='Logement géolocalisé',
@@ -2084,37 +2220,58 @@ class RechercheLogementTests(TestCase):
         self.assertEqual(second_page.context['hotel_page'].number, 2)
 
     def test_filtre_avance_par_commune_prix_et_equipements(self):
+        matching_owner = User.objects.create_user(username='matching_establishment_owner')
+        matching_establishment = Etablissement.objects.create(
+            proprietaire=matching_owner,
+            nom='Résidence Cocody',
+            type_etablissement='residence',
+            ville='Abidjan',
+            commune='Cocody',
+            eau=True,
+            electricite=True,
+        )
         matching = Logement.objects.create(
             titre='Studio proche université',
             description='Meublé et connecté',
             ville='Abidjan',
-            commune='Cocody',
             quartier='Angré',
+            account_type='residence',
+            etablissement=matching_establishment,
             type_logement='studio',
             prix=150000,
             nombre_chambres=1,
             meuble=True,
             wifi=True,
-            eau=True,
-            electricite=True,
+        )
+        other_owner = User.objects.create_user(username='other_establishment_owner')
+        other_establishment = Etablissement.objects.create(
+            proprietaire=other_owner,
+            nom='Résidence Yopougon',
+            type_etablissement='residence',
+            ville='Abidjan',
+            commune='Yopougon',
         )
         Logement.objects.create(
             titre='Appartement éloigné',
             description='Autre annonce',
             ville='Abidjan',
-            commune='Yopougon',
+            account_type='residence',
+            etablissement=other_establishment,
             type_logement='appartement',
             prix=200000,
             nombre_chambres=2,
         )
 
         form = RechercheLogementForm({
+            'q': 'Studio',
             'commune': 'Cocody',
             'quartier': 'Angré',
             'prix_max': '150000',
             'type_logement': 'studio',
             'wifi': '1',
             'meuble': '1',
+            'eau': '1',
+            'electricite': '1',
         })
 
         self.assertTrue(form.is_valid())
