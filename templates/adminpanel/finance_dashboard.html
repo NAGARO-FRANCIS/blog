@@ -1,0 +1,571 @@
+{% load i18n %}
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>{% translate "Finance" %} — Ivoire Connect</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            color-scheme: light;
+            --green: #009E60;
+            --green-deep: #0B5D3B;
+            --green-night: #08301F;
+            --green-soft: #E6F4EC;
+            --orange: #F77F00;
+            --ink: #17241C;
+            --muted: #5B6B62;
+            --bg: #F3F7F4;
+            --surface: #FFFFFF;
+            --line: #DCE7DF;
+            --shadow: 0 16px 40px rgba(8, 48, 31, .08);
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            color: var(--ink);
+            background: var(--bg);
+            font-family: 'Figtree', system-ui, sans-serif;
+        }
+        a { color: inherit; }
+        .skip-link {
+            position: absolute;
+            left: -9999px;
+            top: 8px;
+            z-index: 20;
+            padding: 10px 14px;
+            background: white;
+        }
+        .skip-link:focus { left: 8px; }
+        .admin-shell { min-height: 100vh; display: flex; }
+        .sidebar {
+            position: fixed;
+            inset: 0 auto 0 0;
+            z-index: 10;
+            width: 252px;
+            overflow-y: auto;
+            padding: 24px 16px;
+            color: #EAF5EE;
+            background: var(--green-night);
+            border-top: 4px solid transparent;
+            border-image: linear-gradient(90deg, var(--orange) 0 33.33%, #E9EFEB 33.33% 66.66%, var(--green) 66.66% 100%) 1;
+        }
+        .brand {
+            display: block;
+            margin: 0 10px 28px;
+            color: #fff;
+            font-family: 'Bricolage Grotesque', sans-serif;
+            font-size: 21px;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .brand span { color: #77D8A7; }
+        .menu-title {
+            margin: 22px 10px 8px;
+            color: #9AB6A5;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: .12em;
+            text-transform: uppercase;
+        }
+        .menu-link {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            margin: 3px 0;
+            padding: 11px 12px;
+            color: #D8E9DE;
+            border-radius: 10px;
+            font-size: 14px;
+            text-decoration: none;
+        }
+        .menu-link:hover, .menu-link.active {
+            color: #fff;
+            background: rgba(255,255,255,.12);
+        }
+        .menu-link.active { box-shadow: inset 3px 0 var(--green); }
+        .main {
+            width: calc(100% - 252px);
+            min-width: 0;
+            margin-left: 252px;
+        }
+        .topbar {
+            position: sticky;
+            top: 0;
+            z-index: 5;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            min-height: 74px;
+            padding: 14px clamp(18px, 4vw, 48px);
+            background: rgba(255,255,255,.94);
+            border-bottom: 1px solid var(--line);
+            backdrop-filter: blur(12px);
+        }
+        .topbar h1, h2, h3 {
+            margin: 0;
+            color: var(--green-deep);
+            font-family: 'Bricolage Grotesque', sans-serif;
+        }
+        .topbar h1 { font-size: clamp(22px, 3vw, 30px); }
+        .topbar-user { color: var(--muted); font-size: 14px; }
+        .menu-toggle {
+            display: none;
+            min-width: 42px;
+            min-height: 42px;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            background: white;
+            font-size: 20px;
+        }
+        .content {
+            width: min(1440px, 100%);
+            margin: 0 auto;
+            padding: 28px clamp(16px, 4vw, 48px) 48px;
+        }
+        .intro {
+            display: flex;
+            align-items: end;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+        .intro p, .panel p { margin: 6px 0 0; color: var(--muted); line-height: 1.5; }
+        .panel, .environment-panel, .filter-panel, .notice {
+            margin-bottom: 20px;
+            padding: 20px;
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            box-shadow: var(--shadow);
+        }
+        .filter-grid {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(120px, 1fr));
+            align-items: end;
+            gap: 12px;
+        }
+        .filter-field label {
+            display: block;
+            margin-bottom: 6px;
+            color: var(--muted);
+            font-size: 12px;
+            font-weight: 700;
+        }
+        .filter-field input, .filter-field select {
+            width: 100%;
+            min-height: 42px;
+            padding: 8px 10px;
+            color: var(--ink);
+            background: white;
+            border: 1px solid #C9D8CE;
+            border-radius: 9px;
+            font: inherit;
+        }
+        .filter-field input:focus, .filter-field select:focus, .button:focus-visible, .menu-link:focus-visible {
+            outline: 3px solid rgba(0,158,96,.28);
+            outline-offset: 2px;
+        }
+        .custom-dates { display: contents; }
+        .custom-dates.is-hidden { display: none; }
+        .button {
+            min-height: 42px;
+            padding: 9px 16px;
+            color: #fff;
+            background: var(--green);
+            border: 0;
+            border-radius: 9px;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .button:hover { background: var(--green-deep); }
+        .form-errors { margin: 12px 0 0; color: #A33124; }
+        .notice {
+            color: #704300;
+            background: #FFF7E9;
+            border-color: #F2D9A6;
+            box-shadow: none;
+        }
+        .notice strong { color: #603900; }
+        .environment-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .environment-heading h2 { font-size: 20px; }
+        .environment-tag {
+            display: inline-flex;
+            padding: 6px 10px;
+            color: var(--green-deep);
+            background: var(--green-soft);
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+        }
+        .stat-card {
+            min-width: 0;
+            padding: 16px;
+            background: #FBFDFC;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+        }
+        .stat-label { color: var(--muted); font-size: 12px; line-height: 1.4; }
+        .stat-value {
+            display: block;
+            margin-top: 8px;
+            color: var(--green-deep);
+            font-family: 'Bricolage Grotesque', sans-serif;
+            font-size: clamp(18px, 2vw, 25px);
+            font-weight: 700;
+            overflow-wrap: anywhere;
+        }
+        .stat-note { display: block; margin-top: 6px; color: var(--muted); font-size: 11px; }
+        .section-heading {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 12px;
+            margin: 24px 0 12px;
+        }
+        .section-heading h3 { font-size: 17px; }
+        .chart-legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 12px; }
+        .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+        .legend-dot { width: 9px; height: 9px; border-radius: 3px; background: var(--green); }
+        .legend-dot.partner { background: var(--orange); }
+        .month-row {
+            display: grid;
+            grid-template-columns: 90px minmax(80px, 1fr) minmax(125px, auto);
+            align-items: center;
+            gap: 12px;
+            padding: 9px 0;
+            border-top: 1px solid #EEF2EF;
+        }
+        .month-label { color: var(--muted); font-size: 13px; }
+        .bar-track { height: 18px; overflow: hidden; background: #EEF3EF; border-radius: 999px; }
+        .monthly-bar { display: flex; height: 100%; min-width: 0; overflow: hidden; border-radius: inherit; }
+        .segment-platform { height: 100%; background: var(--green); }
+        .segment-partner { height: 100%; background: var(--orange); }
+        .month-amount { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+        .empty-state { padding: 18px 4px; color: var(--muted); text-align: center; }
+        .refund-breakdown {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px 18px;
+            margin-top: 8px;
+            color: var(--muted);
+            font-size: 12px;
+        }
+        .expense-row { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid #EEF2EF; }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; min-width: 760px; }
+        th, td { padding: 12px 10px; text-align: left; border-bottom: 1px solid #EEF2EF; }
+        th { color: var(--muted); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
+        td { font-size: 13px; }
+        .reference { color: var(--green-deep); font-family: ui-monospace, monospace; font-size: 12px; }
+        .badge { display: inline-flex; padding: 5px 8px; background: var(--green-soft); color: var(--green-deep); border-radius: 999px; font-size: 11px; }
+        .badge--test { background: #FFF2DE; color: #704300; }
+        .pagination-note { color: var(--muted); font-size: 12px; }
+        @media (max-width: 1100px) {
+            .filter-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 760px) {
+            .sidebar { transform: translateX(-100%); transition: transform .2s ease; }
+            .sidebar.is-open { transform: translateX(0); }
+            .main { width: 100%; margin-left: 0; }
+            .menu-toggle { display: inline-grid; place-items: center; }
+            .topbar { justify-content: flex-start; }
+            .topbar-user { margin-left: auto; text-align: right; }
+            .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .month-row { grid-template-columns: 66px minmax(50px, 1fr); gap: 8px; }
+            .month-amount { grid-column: 2; text-align: left; }
+        }
+        @media (max-width: 430px) {
+            .content { padding: 18px 12px 32px; }
+            .filter-grid, .stats-grid { grid-template-columns: 1fr; }
+            .panel, .environment-panel, .filter-panel { padding: 15px; }
+            .topbar { padding: 12px; }
+            .topbar-user { font-size: 12px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+        }
+    </style>
+</head>
+<body>
+<a class="skip-link" href="#main-content">{% translate "Aller au contenu" %}</a>
+<div class="admin-shell">
+    <aside class="sidebar" id="admin-sidebar" aria-label="{% translate 'Navigation de l’administration' %}">
+        <a class="brand" href="{% url 'adminpanel:dashboard' %}">Ivoire <span>Connect</span></a>
+        <nav>
+            <div class="menu-title">{% translate "Principal" %}</div>
+            <a class="menu-link" href="{% url 'adminpanel:dashboard' %}">📊 {% translate "Dashboard" %}</a>
+            <a class="menu-link" href="{% url 'adminpanel:users' %}">👥 {% translate "Utilisateurs" %}</a>
+            <a class="menu-link" href="{% url 'adminpanel:logements' %}">🏠 {% translate "Logements" %}</a>
+            <a class="menu-link" href="{% url 'adminpanel:colocations' %}">🤝 {% translate "Colocations" %}</a>
+            <div class="menu-title">{% translate "Gestion" %}</div>
+            <a class="menu-link" href="{% url 'adminpanel:hotels_residences' %}">🏨 {% translate "Hôtels & Résidences" %}</a>
+            <a class="menu-link" href="{% url 'adminpanel:reservations' %}">📅 {% translate "Réservations" %}</a>
+            <a class="menu-link active" href="{% url 'adminpanel:finance' %}" aria-current="page">💰 {% translate "Finance" %}</a>
+            <a class="menu-link" href="{% url 'adminpanel:verifications' %}">🪪 {% translate "Vérifications" %}</a>
+            <a class="menu-link" href="{% url 'adminpanel:avis' %}">⭐ {% translate "Avis" %}</a>
+            <a class="menu-link" href="{% url 'adminpanel:signalements' %}">🚨 {% translate "Signalements" %}</a>
+            <div class="menu-title">{% translate "Système" %}</div>
+            <a class="menu-link" href="{% url 'adminpanel:notifications' %}">🔔 {% translate "Notifications" %}</a>
+            <a class="menu-link" href="{% url 'adminpanel:statistiques' %}">📈 {% translate "Statistiques" %}</a>
+            <a class="menu-link" href="{% url 'adminpanel:parametres' %}">⚙️ {% translate "Paramètres" %}</a>
+            <div class="menu-title"><a class="menu-link" href="{% url 'logement:home' %}">↩ {% translate "Retour au site" %}</a></div>
+        </nav>
+    </aside>
+
+    <main class="main" id="main-content">
+        <header class="topbar">
+            <button type="button" class="menu-toggle" id="menu-toggle" aria-controls="admin-sidebar" aria-expanded="false" aria-label="{% translate 'Ouvrir le menu' %}">☰</button>
+            <h1>{% translate "Tableau de bord Finance" %}</h1>
+            <div class="topbar-user">{{ request.user.get_full_name|default:request.user.username }}</div>
+        </header>
+
+        <div class="content">
+            <div class="intro">
+                <div>
+                    <h2>{% translate "Vue financière" %}</h2>
+                    <p>{% blocktranslate with start=start_date|date:"d/m/Y" end=end_date|date:"d/m/Y" %}Période du {{ start }} au {{ end }}{% endblocktranslate %}</p>
+                </div>
+            </div>
+
+            <section class="filter-panel" aria-labelledby="filters-title">
+                <div class="section-heading">
+                    <h3 id="filters-title">{% translate "Filtres" %}</h3>
+                    <span class="pagination-note">{% translate "Le statut filtre uniquement le tableau des transactions." %}</span>
+                </div>
+                <form method="get" class="filter-grid">
+                    <div class="filter-field">
+                        {{ filter_form.period.label_tag }}
+                        {{ filter_form.period }}
+                    </div>
+                    <div class="filter-field custom-dates" data-custom-date>
+                        {{ filter_form.start_date.label_tag }}
+                        {{ filter_form.start_date }}
+                        {% for error in filter_form.start_date.errors %}<span class="form-errors">{{ error }}</span>{% endfor %}
+                    </div>
+                    <div class="filter-field custom-dates" data-custom-date>
+                        {{ filter_form.end_date.label_tag }}
+                        {{ filter_form.end_date }}
+                        {% for error in filter_form.end_date.errors %}<span class="form-errors">{{ error }}</span>{% endfor %}
+                    </div>
+                    <div class="filter-field">
+                        {{ filter_form.environment.label_tag }}
+                        {{ filter_form.environment }}
+                    </div>
+                    <div class="filter-field">
+                        {{ filter_form.currency.label_tag }}
+                        {{ filter_form.currency }}
+                    </div>
+                    <div class="filter-field">
+                        {{ filter_form.transaction_status.label_tag }}
+                        {{ filter_form.transaction_status }}
+                    </div>
+                    <div><button class="button" type="submit">{% translate "Appliquer" %}</button></div>
+                    {% for error in filter_form.non_field_errors %}<p class="form-errors">{{ error }}</p>{% endfor %}
+                </form>
+            </section>
+
+            {% if invalid_filters %}
+                <div class="notice" role="alert">{% translate "Les filtres sont invalides. Corrigez les champs signalés." %}</div>
+            {% else %}
+                <div class="notice" role="note">
+                    <strong>{% translate "Lecture seule — " %}</strong>
+                    {% translate "Les revenus acquis et encaissés sont présentés avant corrections. Les remboursements comptabilisés apparaissent séparément ; les demandes en attente ne sont pas déduites. Aucun bénéfice n’est calculé." %}
+                    {% translate "Les dépenses sont affichées séparément car leur environnement n’est pas enregistré." %}
+                    {% translate "La vérification fournisseur des remboursements n’est pas configurée ; les anciennes transactions marquées remboursées ne sont pas assimilées à des remboursements vérifiés." %}
+                </div>
+                <p class="stat-note">{% translate "La période suit la date disponible pour chaque écriture : confirmation de transaction, acquisition ou encaissement du revenu, comptabilisation du remboursement et date de dépense. Les demandes de remboursement en attente affichent le solde ouvert, tous âges confondus." %}</p>
+
+                {% if unknown_environment_transactions %}
+                    <div class="notice" role="alert">
+                        <strong>{% translate "Écritures exclues des agrégats Test/Production — " %}</strong>
+                        {% translate "La valeur d’environnement est absente ou inconnue pour ces transactions." %}
+                        {% for item in unknown_environment_transactions %}
+                            <div class="expense-row">
+                                <span>{{ item.count }} · {{ item.environment }} · {{ item.currency }}</span>
+                                <strong>{{ item.gross|floatformat:2 }} {{ item.currency }}</strong>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+
+                {% for summary in summaries %}
+                    <section class="environment-panel" aria-labelledby="summary-{{ forloop.counter }}">
+                        <div class="environment-heading">
+                            <h2 id="summary-{{ forloop.counter }}">{{ summary.environment_label }} — {{ summary.currency }}</h2>
+                            <span class="environment-tag">{% blocktranslate with count=summary.transaction_count %}{{ count }} transaction(s) confirmée(s){% endblocktranslate %}</span>
+                        </div>
+
+                        <div class="stats-grid">
+                            <article class="stat-card">
+                                <span class="stat-label">{% translate "Volume brut confirmé" %}</span>
+                                <strong class="stat-value">{{ summary.gross_transaction_volume|floatformat:2 }}</strong>
+                                <span class="stat-note">{{ summary.currency }} · {% translate "transactions originales, sans doublons" %}</span>
+                            </article>
+                            <article class="stat-card">
+                                <span class="stat-label">{% translate "Revenus acquis — historiques" %}</span>
+                                <strong class="stat-value">{{ summary.acquired_revenue|floatformat:2 }}</strong>
+                                <span class="stat-note">{{ summary.currency }} · {% translate "avant corrections de remboursement" %}</span>
+                            </article>
+                            <article class="stat-card">
+                                <span class="stat-label">{% translate "Revenus encaissés — historiques" %}</span>
+                                <strong class="stat-value">{{ summary.collected_revenue|floatformat:2 }}</strong>
+                                <span class="stat-note">{{ summary.currency }} · {% translate "avant corrections de remboursement" %}</span>
+                            </article>
+                            <article class="stat-card">
+                                <span class="stat-label">{% translate "Commissions plateforme d’origine" %}</span>
+                                <strong class="stat-value">{{ summary.platform_commissions|floatformat:2 }}</strong>
+                                <span class="stat-note">{{ summary.currency }} · {% translate "écritures historiques, taux conservés" %}</span>
+                            </article>
+                            <article class="stat-card">
+                                <span class="stat-label">{% translate "Parts partenaires d’origine" %}</span>
+                                <strong class="stat-value">{{ summary.partner_share|floatformat:2 }}</strong>
+                                <span class="stat-note">{{ summary.currency }} · {% translate "montants attribués, pas preuve de versement" %}</span>
+                            </article>
+                            <article class="stat-card">
+                                <span class="stat-label">{% translate "Remboursements comptabilisés" %}</span>
+                                <strong class="stat-value">{{ summary.accounted_refunds|floatformat:2 }}</strong>
+                                <span class="stat-note">{{ summary.currency }} · {% translate "résultats vérifiés avec écriture corrective" %}</span>
+                                <span class="refund-breakdown">
+                                    <span>{% translate "Plateforme" %} : {{ summary.platform_refunds|floatformat:2 }}</span>
+                                    <span>{% translate "Partenaire" %} : {{ summary.partner_refunds|floatformat:2 }}</span>
+                                </span>
+                            </article>
+                            <article class="stat-card">
+                                <span class="stat-label">{% translate "Remboursements en attente" %}</span>
+                                <strong class="stat-value">{{ summary.pending_refunds|floatformat:2 }}</strong>
+                                <span class="stat-note">{{ summary.currency }} · {% translate "tous âges confondus ; non déduits des revenus" %}</span>
+                            </article>
+                        </div>
+
+                        <div class="section-heading">
+                            <h3>{% translate "Évolution mensuelle — volume et ventilation d’origine" %}</h3>
+                            <div class="chart-legend" aria-label="{% translate 'Légende du graphique' %}">
+                                <span class="legend-item"><span class="legend-dot"></span>{% translate "Part plateforme" %}</span>
+                                <span class="legend-item"><span class="legend-dot partner"></span>{% translate "Part partenaire" %}</span>
+                            </div>
+                        </div>
+                        {% for month in summary.monthly_transactions %}
+                            <div class="month-row">
+                                <span class="month-label">{{ month.month|date:"M Y" }}</span>
+                                <div class="bar-track" role="img" aria-label="{{ month.month|date:'F Y' }} : {{ month.gross|floatformat:2 }} {{ summary.currency }}">
+                                    <div class="monthly-bar" style="width: {{ month.bar_percent }}%">
+                                        <span class="segment-platform" style="width: {{ month.platform_percent }}%"></span>
+                                        <span class="segment-partner" style="width: {{ month.partner_percent }}%"></span>
+                                    </div>
+                                </div>
+                                <span class="month-amount">{{ month.gross|floatformat:2 }} {{ summary.currency }}</span>
+                            </div>
+                        {% empty %}
+                            <p class="empty-state">{% translate "Aucune transaction confirmée sur cette période." %}</p>
+                        {% endfor %}
+                    </section>
+                {% empty %}
+                    <section class="panel empty-state">
+                        {% translate "Aucune écriture du grand livre ne correspond à ces filtres." %}
+                    </section>
+                {% endfor %}
+
+                <section class="panel" aria-labelledby="expenses-title">
+                    <div class="section-heading">
+                        <h3 id="expenses-title">{% translate "Dépenses validées — environnement non renseigné" %}</h3>
+                        <span class="pagination-note">{% translate "Ces montants ne sont pas inclus dans les totaux Production ou Test." %}</span>
+                    </div>
+                    {% for expense in unclassified_expenses %}
+                        <div class="expense-row">
+                            <span>{% translate "Dépenses validées" %} · {{ expense.currency }}</span>
+                            <strong>{{ expense.amount|floatformat:2 }} {{ expense.currency }}</strong>
+                        </div>
+                    {% empty %}
+                        <p class="empty-state">{% translate "Aucune dépense validée sur cette période." %}</p>
+                    {% endfor %}
+                </section>
+
+                <section class="panel" aria-labelledby="transactions-title">
+                    <div class="section-heading">
+                        <h3 id="transactions-title">{% translate "Dernières transactions" %}</h3>
+                        <span class="pagination-note">{% translate "Références financières uniquement ; aucune donnée personnelle affichée." %}</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table>
+                            <caption class="skip-link">{% translate "Dernières transactions financières" %}</caption>
+                            <thead>
+                                <tr>
+                                    <th>{% translate "Référence" %}</th>
+                                    <th>{% translate "Source" %}</th>
+                                    <th>{% translate "Montant brut" %}</th>
+                                    <th>{% translate "Moyen" %}</th>
+                                    <th>{% translate "Statut" %}</th>
+                                    <th>{% translate "Environnement" %}</th>
+                                    <th>{% translate "Créée le" %}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for item in latest_transactions %}
+                                    <tr>
+                                        <td class="reference">{{ item.reference }}</td>
+                                        <td>{{ item.get_source_display }}</td>
+                                        <td>{{ item.gross_amount|floatformat:2 }} {{ item.currency }}</td>
+                                        <td>{{ item.get_payment_method_display }}</td>
+                                        <td><span class="badge">{{ item.get_status_display }}</span></td>
+                                        <td><span class="badge{% if item.environment == 'test' %} badge--test{% endif %}">{{ item.get_environment_display }}</span></td>
+                                        <td>{{ item.created_at|date:"d/m/Y H:i" }}</td>
+                                    </tr>
+                                {% empty %}
+                                    <tr><td colspan="7" class="empty-state">{% translate "Aucune transaction à afficher." %}</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="pagination-note">{% translate "Affichage limité aux 20 transactions les plus récentes." %}</p>
+                </section>
+            {% endif %}
+        </div>
+    </main>
+</div>
+<script>
+    (() => {
+        const toggle = document.getElementById('menu-toggle');
+        const sidebar = document.getElementById('admin-sidebar');
+        if (toggle && sidebar) {
+            toggle.addEventListener('click', () => {
+                const opened = sidebar.classList.toggle('is-open');
+                toggle.setAttribute('aria-expanded', String(opened));
+            });
+        }
+
+        const period = document.getElementById('id_period');
+        const customDateFields = document.querySelectorAll('[data-custom-date]');
+        const updateCustomDates = () => {
+            const showDates = period && period.value === 'custom';
+            customDateFields.forEach((field) => {
+                field.classList.toggle('is-hidden', !showDates);
+            });
+        };
+        if (period) {
+            period.addEventListener('change', updateCustomDates);
+            updateCustomDates();
+        }
+    })();
+</script>
+</body>
+</html>

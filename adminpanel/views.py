@@ -32,6 +32,7 @@ from logement.models import (
     SignalementAvis,
 )
 from colocation.models import ColocationAnnonce
+from finance.views import dashboard as finance_dashboard
 
 
 def _get_recent_notifications(user):
@@ -644,9 +645,7 @@ def reservations(request):
 
 @user_passes_test(is_staff)
 def finance(request):
-    items = Paiement.objects.select_related('reservation', 'reservation__logement').order_by('-created_at')
-    revenus = (Paiement.objects.filter(statut='completed').aggregate(total=Sum('montant')).get('total') or Decimal('0'))
-    return render(request, 'adminpanel/section.html', _build_section_context(request, 'finance', 'Finance', items, {'revenus_total': revenus, 'paiements_total': Paiement.objects.count(), 'paiements_en_attente': Paiement.objects.filter(statut='pending').count()}))
+    return finance_dashboard(request)
 
 
 @user_passes_test(is_staff)

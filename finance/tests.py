@@ -6,6 +6,7 @@ from threading import Barrier, Thread
 from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
 from django.db import (
     DatabaseError,
@@ -20,11 +21,13 @@ from django.test import (
     override_settings,
     skipUnlessDBFeature,
 )
+from django.urls import reverse
 from django.utils import timezone
 
 from .models import (
     AbonnementPayant,
     Commission,
+    Depense,
     JournalAuditFinancier,
     PlanAbonnement,
     Remboursement,
@@ -46,6 +49,7 @@ from .services.revenus import (
     RevenueConsistencyError,
     ensure_revenue_for_confirmed_transaction,
 )
+from .services.dashboard import build_finance_dashboard
 from .services.refunds import (
     RefundAmountError,
     RefundIdempotencyConflict,
@@ -730,6 +734,290 @@ class RefundFixtureMixin:
             return_value=proof,
         ):
             return record_verified_refund_result(refund.pk)
+
+
+@override_settings(SASPAY_API_KEY='sk_live_example', DEBUG=False)
+class FinanceDashboardServiceTestCase(RefundFixtureMixin, TestCase):
+    def setUp(self):
+        self.create_refund_fixture()
+
+    def _summary(self, **filters):
+        data = build_finance_dashboard(
+            period='today',
+            environment='live',
+            currency='XOF',
+            **filters,
+        )
+        return data['summaries'][0]
+
+    def _create_transaction(
+        self,
+        *,
+        gross='1000.00',
+        platform='100.00',
+        partner='900.00',
+        currency='XOF',
+        environment='live',
+        status=TransactionFinanciere.Status.CONFIRMED,
+        confirmed_at=None,
+        user=None,
+    ):
+        return TransactionFinanciere.objects.create(
+            source=TransactionFinanciere.Source.OTHER,
+            gross_amount=Decimal(gross),
+            ivoire_connect_amount=Decimal(platform),
+            partner_amount=Decimal(partner),
+            currency=currency,
+            payment_method=TransactionFinanciere.PaymentMethod.OTHER,
+            status=status,
+            environment=environment,
+            confirmed_at=confirmed_at or timezone.now(),
+            user=user,
+        )
+
+    def test_confirmed_transaction_volume_is_not_double_counted(self):
+        summary = self._summary()
+
+        self.assertEqual(
+            summary['gross_transaction_volume'],
+            Decimal('100000.00'),
+        )
+        self.assertEqual(summary['transaction_count'], 1)
+
+    def test_acquired_and_collected_revenue_are_separate_ledger_totals(self):
+        summary = self._summary()
+
+        self.assertEqual(summary['acquired_revenue'], Decimal('10000.00'))
+        self.assertEqual(summary['collected_revenue'], Decimal('10000.00'))
+
+    def test_commission_and_partner_share_use_the_stored_original_split(self):
+        summary = self._summary()
+
+        self.assertEqual(summary['platform_commissions'], Decimal('10000.00'))
+        self.assertEqual(summary['partner_share'], Decimal('90000.00'))
+
+    def test_pending_refunds_are_not_counted_as_accounted_refunds(self):
+        refund = request_refund(
+            payment_id=self.payment.pk,
+            amount=Decimal('20000.00'),
+            idempotency_key='dashboard-pending-refund',
+            requested_by=self.user,
+        )
+        Remboursement.objects.filter(pk=refund.pk).update(
+            created_at=timezone.now() - timedelta(days=40),
+        )
+
+        summary = self._summary()
+
+        self.assertEqual(summary['pending_refunds'], Decimal('20000.00'))
+        self.assertEqual(summary['accounted_refunds'], Decimal('0.00'))
+
+        self.submit_and_record(refund)
+        summary = self._summary()
+        self.assertEqual(summary['pending_refunds'], Decimal('0.00'))
+        self.assertEqual(summary['accounted_refunds'], Decimal('20000.00'))
+        self.assertEqual(summary['platform_refunds'], Decimal('2000.00'))
+        self.assertEqual(summary['partner_refunds'], Decimal('18000.00'))
+
+    def test_currencies_and_environments_are_returned_as_separate_summaries(self):
+        self._create_transaction(
+            gross='500.00',
+            platform='50.00',
+            partner='450.00',
+            currency='USD',
+        )
+        self._create_transaction(
+            gross='700.00',
+            platform='70.00',
+            partner='630.00',
+            currency='XOF',
+            environment='test',
+        )
+
+        data = build_finance_dashboard(period='today', environment='all')
+        summary_keys = {
+            (summary['environment'], summary['currency'])
+            for summary in data['summaries']
+        }
+
+        self.assertIn(('live', 'XOF'), summary_keys)
+        self.assertIn(('live', 'USD'), summary_keys)
+        self.assertIn(('test', 'XOF'), summary_keys)
+        self.assertEqual(len(summary_keys), 3)
+
+    def test_unknown_environment_is_not_mixed_into_test_or_production(self):
+        self._create_transaction(
+            gross='900.00',
+            platform='90.00',
+            partner='810.00',
+            environment='unclassified',
+        )
+
+        data = build_finance_dashboard(period='today', environment='all')
+
+        self.assertNotIn(
+            ('unclassified', 'XOF'),
+            {
+                (summary['environment'], summary['currency'])
+                for summary in data['summaries']
+            },
+        )
+        self.assertEqual(
+            data['unknown_environment_transactions'],
+            [{
+                'environment': 'unclassified',
+                'currency': 'XOF',
+                'gross': Decimal('900.00'),
+                'count': 1,
+            }],
+        )
+
+    def test_custom_period_excludes_transactions_outside_the_range(self):
+        self._create_transaction(
+            gross='3000.00',
+            platform='300.00',
+            partner='2700.00',
+            confirmed_at=timezone.now() - timedelta(days=40),
+        )
+        start_date = timezone.localdate() - timedelta(days=7)
+        end_date = timezone.localdate()
+
+        data = build_finance_dashboard(
+            period='custom',
+            start_date=start_date,
+            end_date=end_date,
+            environment='live',
+            currency='XOF',
+        )
+
+        self.assertEqual(data['summaries'][0]['gross_transaction_volume'], Decimal('100000.00'))
+
+    def test_validated_expenses_are_separate_from_environment_totals(self):
+        Depense.objects.create(
+            amount=Decimal('5000.00'),
+            currency='XOF',
+            category=Depense.Category.HOSTING,
+            expense_date=timezone.localdate(),
+            description='Validated hosting expense',
+            status=Depense.Status.VALIDATED,
+            created_by=self.user,
+            validated_by=self.user,
+            validated_at=timezone.now(),
+        )
+        Depense.objects.create(
+            amount=Decimal('9000.00'),
+            currency='XOF',
+            category=Depense.Category.DOMAIN,
+            expense_date=timezone.localdate(),
+            description='Cancelled hosting expense',
+            status=Depense.Status.CANCELLED,
+            created_by=self.user,
+        )
+
+        data = build_finance_dashboard(
+            period='today',
+            environment='live',
+            currency='XOF',
+        )
+
+        self.assertEqual(
+            data['unclassified_expenses'],
+            [{'currency': 'XOF', 'amount': Decimal('5000.00')}],
+        )
+        self.assertNotIn('expenses', data['summaries'][0])
+
+
+class FinanceDashboardAccessTestCase(TestCase):
+    def setUp(self):
+        self.url = reverse('adminpanel:finance')
+        self.permission = Permission.objects.get(
+            content_type__app_label='finance',
+            codename='view_transactionfinanciere',
+        )
+
+    def test_anonymous_user_is_redirected(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 302)
+
+    def test_regular_user_is_denied_even_with_finance_permission(self):
+        user = get_user_model().objects.create_user(
+            username='finance-ordinary-user',
+            password='test-password',
+        )
+        user.user_permissions.add(self.permission)
+        self.client.force_login(user)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 302)
+
+    def test_staff_without_finance_permission_is_denied(self):
+        staff_user = get_user_model().objects.create_user(
+            username='finance-staff-without-permission',
+            password='test-password',
+            is_staff=True,
+        )
+        self.client.force_login(staff_user)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_finance_permission_allows_staff_to_open_dashboard(self):
+        staff_user = get_user_model().objects.create_user(
+            username='finance-authorized-staff',
+            password='test-password',
+            is_staff=True,
+        )
+        staff_user.user_permissions.add(self.permission)
+        self.client.force_login(staff_user)
+
+        response = self.client.get(
+            self.url,
+            {'period': 'today', 'environment': 'live'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+    @override_settings(SASPAY_API_KEY='sk_live_example', DEBUG=False)
+    def test_finance_table_does_not_render_customer_personal_data(self):
+        customer = get_user_model().objects.create_user(
+            username='private-customer',
+            email='private-customer@example.test',
+            password='test-password',
+        )
+        staff_user = get_user_model().objects.create_user(
+            username='finance-private-data-reviewer',
+            password='test-password',
+            is_staff=True,
+        )
+        staff_user.user_permissions.add(self.permission)
+        self._create_dashboard_transaction(customer)
+        self.client.force_login(staff_user)
+
+        response = self.client.get(
+            self.url,
+            {'period': 'today', 'environment': 'live', 'currency': 'XOF'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, customer.email)
+        self.assertNotContains(response, customer.username)
+
+    def _create_dashboard_transaction(self, customer):
+        TransactionFinanciere.objects.create(
+            source=TransactionFinanciere.Source.OTHER,
+            gross_amount=Decimal('500.00'),
+            ivoire_connect_amount=Decimal('100.00'),
+            partner_amount=Decimal('400.00'),
+            currency='XOF',
+            payment_method=TransactionFinanciere.PaymentMethod.OTHER,
+            status=TransactionFinanciere.Status.CONFIRMED,
+            environment='live',
+            confirmed_at=timezone.now(),
+            user=customer,
+        )
 
 
 @override_settings(SASPAY_API_KEY='sk_live_example', DEBUG=False)
