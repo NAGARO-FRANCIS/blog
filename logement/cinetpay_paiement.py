@@ -17,6 +17,7 @@ from cinetpay import (
     parse_notification,
     verify_notification,
 )
+from django.conf import settings
 from django.contrib import messages
 from django.db import transaction
 from django.http import HttpResponse
@@ -37,16 +38,20 @@ _client = None
 
 
 class CinetPayNonConfigure(Exception):
-    """Les clés CinetPay sont absentes du fichier .env."""
+    """Les identifiants CinetPay manquent ou sont interdits dans cet environnement."""
 
 
 def get_client():
     global _client
+    cle = os.getenv('CINETPAY_API_KEY_CI', '').strip()
+    mot_de_passe = os.getenv('CINETPAY_API_PASSWORD_CI', '').strip()
+    if not cle or not mot_de_passe:
+        raise CinetPayNonConfigure('CINETPAY_API_KEY_CI / CINETPAY_API_PASSWORD_CI manquants')
+    if settings.DEBUG and cle.startswith('sk_live_'):
+        raise CinetPayNonConfigure(
+            'Les identifiants CinetPay de production sont interdits lorsque DEBUG=True'
+        )
     if _client is None:
-        cle = os.getenv('CINETPAY_API_KEY_CI', '').strip()
-        mot_de_passe = os.getenv('CINETPAY_API_PASSWORD_CI', '').strip()
-        if not cle or not mot_de_passe:
-            raise CinetPayNonConfigure('CINETPAY_API_KEY_CI / CINETPAY_API_PASSWORD_CI manquants')
         _client = CinetPayClient(ClientConfig(
             credentials={PAYS: CountryCredentials(api_key=cle, api_password=mot_de_passe)},
         ))

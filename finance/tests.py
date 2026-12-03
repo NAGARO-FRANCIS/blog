@@ -1,15 +1,35 @@
+import uuid
 from datetime import timedelta
 from decimal import Decimal
+from queue import Queue
+from threading import Barrier, Thread
+from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError, transaction
-from django.test import TestCase, override_settings
+from django.contrib.contenttypes.models import ContentType
+from django.db import (
+    DatabaseError,
+    IntegrityError,
+    close_old_connections,
+    connection,
+    transaction,
+)
+from django.test import (
+    TestCase,
+    TransactionTestCase,
+    override_settings,
+    skipUnlessDBFeature,
+)
 from django.utils import timezone
 
 from .models import (
     AbonnementPayant,
     Commission,
+    JournalAuditFinancier,
     PlanAbonnement,
+    Remboursement,
+    RemboursementEcritureComptable,
+    RemboursementHistorique,
     Revenu,
     TransactionFinanciere,
 )
@@ -17,6 +37,19 @@ from logement.saspay_paiement import SasPayVerificationProof
 from .services.transactions import (
     FinancialAccountingError,
     account_existing_payment,
+)
+from .services.refunds import (
+    RefundAmountError,
+    RefundIdempotencyConflict,
+    RefundProofError,
+    RefundStateError,
+    RefundTransactionError,
+    RefundVerificationProof,
+    cancel_refund,
+    mark_refund_submitted,
+    record_verified_refund_result,
+    refund_balance,
+    request_refund,
 )
 from logement.models import Logement, Paiement, Reservation
 
@@ -27,6 +60,104 @@ class FinanceModelTestCase(TestCase):
             username='finance-user',
             password='test-password',
         )
+
+
+class JournalAuditFinancierModelTestCase(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username='audit-user',
+            password='test-password',
+        )
+        self.content_type = ContentType.objects.get_for_model(self.user)
+        self.correlation_id = uuid.uuid4()
+
+    def create_event(self, **overrides):
+        values = {
+            'correlation_id': self.correlation_id,
+            'content_type': self.content_type,
+            'object_id': str(self.user.pk),
+            'object_reference': 'audit-user-reference',
+            'event_type': JournalAuditFinancier.EventType.STATUS_CHANGED,
+            'previous_status': 'pending',
+            'new_status': 'confirmed',
+            'source': JournalAuditFinancier.Source.SERVICE,
+            'producer': 'finance.tests',
+            'actor_type': JournalAuditFinancier.ActorType.USER,
+            'actor_reference': str(self.user.pk),
+        }
+        values.update(overrides)
+        return JournalAuditFinancier.objects.create(**values)
+
+    def test_generic_object_and_correlation_references_are_resolvable(self):
+        causation_id = uuid.uuid4()
+        event = self.create_event(causation_id=causation_id)
+
+        self.assertEqual(event.content_object, self.user)
+        self.assertEqual(event.correlation_id, self.correlation_id)
+        self.assertEqual(event.causation_id, causation_id)
+        self.assertEqual(event.actor_reference, str(self.user.pk))
+
+    def test_idempotency_constraint_rejects_duplicate_event(self):
+        self.create_event(idempotency_key='same-operation')
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                self.create_event(idempotency_key='same-operation')
+
+    def test_event_type_and_status_requirements_are_database_constraints(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                self.create_event(event_type='unlisted_event')
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                self.create_event(previous_status='', new_status='')
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                self.create_event(actor_reference='')
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                self.create_event(idempotency_key='')
+
+    def test_database_rejects_queryset_update_and_delete(self):
+        event = self.create_event()
+
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                JournalAuditFinancier.objects.filter(pk=event.pk).update(
+                    reason='changed'
+                )
+
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                JournalAuditFinancier.objects.filter(pk=event.pk).delete()
+
+    def test_database_rejects_raw_sql_update(self):
+        event = self.create_event()
+        table = connection.ops.quote_name(
+            JournalAuditFinancier._meta.db_table
+        )
+        id_column = connection.ops.quote_name(
+            JournalAuditFinancier._meta.pk.column
+        )
+        reason_column = connection.ops.quote_name(
+            JournalAuditFinancier._meta.get_field('reason').column
+        )
+        event_id = JournalAuditFinancier._meta.pk.get_db_prep_value(
+            event.pk,
+            connection,
+        )
+
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f'UPDATE {table} SET {reason_column} = %s '
+                        f'WHERE {id_column} = %s',
+                        ['changed', event_id],
+                    )
 
 
 class FinancialAccountingServiceTestCase(TestCase):
@@ -297,3 +428,341 @@ class FinancialAccountingServiceTestCase(TestCase):
                     starts_at=now + timedelta(days=31),
                     ends_at=now + timedelta(days=61),
                 )
+
+
+class RefundFixtureMixin:
+    def create_refund_fixture(self):
+        self.user = get_user_model().objects.create_user(
+            username=f'refund-user-{self.id()}',
+            password='test-password',
+        )
+        self.logement = Logement.objects.create(
+            titre='Refund test residence',
+            description='Test residence',
+            ville='Abidjan',
+            account_type='residence',
+            proprietaire=self.user,
+        )
+        self.reservation = Reservation.objects.create(
+            logement=self.logement,
+            client_user=self.user,
+            client_nom='Refund User',
+            client_email='refund@example.com',
+            client_telephone='+22500000000',
+            date_arrivee=timezone.localdate(),
+            date_depart=timezone.localdate() + timedelta(days=1),
+            nombre_personnes=1,
+            prix_par_nuit=Decimal('100000.00'),
+            nombre_nuits=1,
+            prix_total=Decimal('100000.00'),
+            frais_service=Decimal('0.00'),
+            frais_nettoyage_reservation=Decimal('0.00'),
+            montant_final=Decimal('100000.00'),
+            statut='pending',
+            paye=False,
+        )
+        self.payment = Paiement.objects.create(
+            reservation=self.reservation,
+            montant=Decimal('100000.00'),
+            methode='saspay',
+            statut='completed',
+            completed_at=timezone.now(),
+            saspay_checkout_session_id=(
+                f'{self.reservation.pk:08d}-c29c-4f75-91bc-5f829b88813c'
+            ),
+        )
+        proof = SasPayVerificationProof(
+            session_id=self.payment.saspay_checkout_session_id,
+            transaction_id='transaction-test',
+            transaction_reference='reference-test',
+            status='SUCCESS',
+            amount=self.payment.montant,
+            currency='XOF',
+            reservation_id=self.reservation.pk,
+            paiement_id=self.payment.pk,
+            environment='live',
+            verified_at=timezone.now(),
+        )
+        self.financial_transaction = account_existing_payment(
+            self.payment.pk,
+            proof=proof,
+            commission_rate=Decimal('10'),
+        )
+        self.commission = Commission.objects.get(payment=self.payment)
+        self.revenue = Revenu.objects.get(transaction=self.financial_transaction)
+
+    def make_refund_proof(
+        self,
+        refund,
+        *,
+        result='succeeded',
+        reference=None,
+        **overrides,
+    ):
+        values = {
+            'result': result,
+            'provider_reference': reference or f'provider-{refund.reference}',
+            'refund_reference': str(refund.reference),
+            'payment_id': refund.payment_id,
+            'transaction_reference': str(refund.transaction.reference),
+            'original_provider_reference': refund.transaction.provider_reference,
+            'amount': refund.amount,
+            'currency': refund.currency,
+            'environment': refund.environment,
+            'verified_at': timezone.now(),
+        }
+        values.update(overrides)
+        return RefundVerificationProof(**values)
+
+    def submit_and_record(self, refund, *, result='succeeded'):
+        mark_refund_submitted(refund.pk)
+        proof = self.make_refund_proof(refund, result=result)
+        with mock.patch(
+            'finance.services.refunds._verify_refund_with_provider',
+            return_value=proof,
+        ):
+            return record_verified_refund_result(refund.pk)
+
+
+@override_settings(SASPAY_API_KEY='sk_live_example', DEBUG=False)
+class RefundServiceTestCase(RefundFixtureMixin, TestCase):
+    def setUp(self):
+        self.create_refund_fixture()
+
+    def create_refund(self, amount, key='refund-1'):
+        return request_refund(
+            payment_id=self.payment.pk,
+            amount=Decimal(amount),
+            idempotency_key=key,
+            requested_by=self.user,
+            reason='Reservation cancellation',
+        )
+
+    def test_total_refund_reserves_amount_until_provider_success(self):
+        refund = self.create_refund('100000.00')
+
+        pending_balance = refund_balance(self.payment.pk)
+        self.assertEqual(pending_balance.refunded_amount, Decimal('0.00'))
+        self.assertEqual(pending_balance.pending_amount, Decimal('100000.00'))
+        self.assertEqual(pending_balance.available_amount, Decimal('0.00'))
+
+        self.submit_and_record(refund)
+        final_balance = refund_balance(self.payment.pk)
+        self.assertEqual(final_balance.refunded_amount, Decimal('100000.00'))
+        self.assertEqual(final_balance.pending_amount, Decimal('0.00'))
+        self.assertEqual(final_balance.available_amount, Decimal('0.00'))
+        self.assertEqual(
+            refund.accounting_entry.amount,
+            Decimal('100000.00'),
+        )
+        self.assertEqual(
+            refund.accounting_entry.ivoire_connect_amount,
+            Decimal('10000.00'),
+        )
+        self.assertEqual(
+            refund.accounting_entry.partner_amount,
+            Decimal('90000.00'),
+        )
+
+    def test_partial_refunds_can_be_successive_and_use_frozen_proportions(self):
+        first = self.create_refund('25000.00', key='refund-part-1')
+        self.submit_and_record(first)
+        self.assertEqual(
+            refund_balance(self.payment.pk).available_amount,
+            Decimal('75000.00'),
+        )
+
+        second = self.create_refund('75000.00', key='refund-part-2')
+        self.submit_and_record(second)
+
+        first_entry = first.accounting_entry
+        second_entry = second.accounting_entry
+        self.assertEqual(first_entry.ivoire_connect_amount, Decimal('2500.00'))
+        self.assertEqual(first_entry.partner_amount, Decimal('22500.00'))
+        self.assertEqual(second_entry.ivoire_connect_amount, Decimal('7500.00'))
+        self.assertEqual(second_entry.partner_amount, Decimal('67500.00'))
+        self.assertEqual(refund_balance(self.payment.pk).refunded_amount, Decimal('100000.00'))
+
+    def test_pending_refund_counts_against_available_amount(self):
+        self.create_refund('60000.00', key='refund-hold-1')
+
+        with self.assertRaises(RefundAmountError):
+            self.create_refund('40000.01', key='refund-over-available')
+
+        exact_remainder = self.create_refund('40000.00', key='refund-hold-2')
+        self.assertEqual(exact_remainder.status, Remboursement.Status.PENDING)
+        self.assertEqual(refund_balance(self.payment.pk).available_amount, Decimal('0.00'))
+
+    def test_idempotent_double_submission_returns_same_refund(self):
+        first = self.create_refund('12500.00', key='same-key')
+        second = self.create_refund('12500.00', key='same-key')
+
+        self.assertEqual(first.pk, second.pk)
+        self.assertEqual(Remboursement.objects.count(), 1)
+        self.assertEqual(RemboursementHistorique.objects.filter(refund=first).count(), 1)
+
+        with self.assertRaises(RefundIdempotencyConflict):
+            self.create_refund('12500.01', key='same-key')
+
+    def test_amount_must_be_decimal_and_have_maximum_two_places(self):
+        with self.assertRaises(RefundAmountError):
+            request_refund(
+                payment_id=self.payment.pk,
+                amount=125.50,
+                idempotency_key='float-amount',
+            )
+        with self.assertRaises(RefundAmountError):
+            self.create_refund('1.001', key='excess-precision')
+
+    def test_provider_result_requires_submission_and_matching_proof(self):
+        refund = self.create_refund('1000.00')
+        fabricated_proof = self.make_refund_proof(refund)
+
+        with self.assertRaises(RefundProofError):
+            record_verified_refund_result(refund.pk)
+        with self.assertRaises(TypeError):
+            record_verified_refund_result(refund.pk, proof=fabricated_proof)
+        self.assertEqual(refund_balance(self.payment.pk).refunded_amount, Decimal('0.00'))
+
+        mark_refund_submitted(refund.pk)
+        with self.assertRaises(RefundProofError):
+            record_verified_refund_result(refund.pk)
+        invalid_proofs = (
+            {'refund_reference': 'wrong-refund'},
+            {'payment_id': refund.payment_id + 1},
+            {'transaction_reference': 'wrong-transaction'},
+            {'original_provider_reference': 'wrong-original-provider-reference'},
+            {'amount': Decimal('999.00')},
+            {'currency': 'EUR'},
+            {'environment': 'test'},
+            {'provider_reference': ''},
+            {'verified_at': None},
+            {'result': 'pending'},
+        )
+        for overrides in invalid_proofs:
+            with self.subTest(overrides=overrides):
+                proof = self.make_refund_proof(refund, **overrides)
+                with mock.patch(
+                    'finance.services.refunds._verify_refund_with_provider',
+                    return_value=proof,
+                ):
+                    with self.assertRaises(RefundProofError):
+                        record_verified_refund_result(refund.pk)
+
+        refund.refresh_from_db()
+        self.assertEqual(refund.status, Remboursement.Status.PENDING)
+        self.assertFalse(
+            RemboursementEcritureComptable.objects.filter(refund=refund).exists()
+        )
+
+    def test_failed_and_cancelled_refunds_release_reserved_balance(self):
+        failed = self.create_refund('30000.00', key='refund-failed')
+        failed = self.submit_and_record(failed, result='failed')
+        self.assertEqual(failed.status, Remboursement.Status.FAILED)
+        self.assertEqual(refund_balance(self.payment.pk).available_amount, Decimal('100000.00'))
+
+        cancelled = self.create_refund('40000.00', key='refund-cancelled')
+        cancel_refund(cancelled.pk, actor=self.user, note='Cancelled before dispatch')
+        cancelled.refresh_from_db()
+        self.assertEqual(cancelled.status, Remboursement.Status.CANCELLED)
+        self.assertEqual(refund_balance(self.payment.pk).available_amount, Decimal('100000.00'))
+        self.assertEqual(
+            list(cancelled.history.values_list('event_type', flat=True)),
+            [
+                RemboursementHistorique.EventType.CREATED,
+                RemboursementHistorique.EventType.STATUS_CHANGED,
+            ],
+        )
+
+    def test_submitted_refund_cannot_be_cancelled_locally(self):
+        refund = self.create_refund('30000.00')
+        mark_refund_submitted(refund.pk)
+
+        with self.assertRaises(RefundStateError):
+            cancel_refund(refund.pk)
+
+    def test_accounting_corrections_preserve_original_transaction_commission_and_revenue(self):
+        original_transaction = self.financial_transaction
+        original_commission_amount = self.commission.commission_amount
+        original_partner_amount = self.commission.partner_amount
+        original_revenue_amount = self.revenue.amount
+        original_revenue_status = self.revenue.status
+
+        refund = self.create_refund('25000.00')
+        self.submit_and_record(refund)
+
+        original_transaction.refresh_from_db()
+        self.commission.refresh_from_db()
+        self.revenue.refresh_from_db()
+        adjustment = RemboursementEcritureComptable.objects.get(refund=refund)
+        self.assertEqual(original_transaction.status, TransactionFinanciere.Status.CONFIRMED)
+        self.assertEqual(original_transaction.gross_amount, Decimal('100000.00'))
+        self.assertEqual(self.commission.commission_amount, original_commission_amount)
+        self.assertEqual(self.commission.partner_amount, original_partner_amount)
+        self.assertEqual(self.revenue.amount, original_revenue_amount)
+        self.assertEqual(self.revenue.status, original_revenue_status)
+        self.assertEqual(adjustment.transaction, original_transaction)
+        self.assertEqual(adjustment.revenue, self.revenue)
+        self.assertEqual(adjustment.commission, self.commission)
+        self.assertEqual(
+            RemboursementEcritureComptable.objects.filter(
+                transaction=original_transaction
+            ).count(),
+            1,
+        )
+
+    def test_unconfirmed_payment_cannot_be_refunded(self):
+        self.payment.statut = 'pending'
+        self.payment.save(update_fields=['statut'])
+
+        with self.assertRaises(RefundTransactionError):
+            self.create_refund('100.00', key='unconfirmed-payment')
+
+
+@override_settings(SASPAY_API_KEY='sk_live_example', DEBUG=False)
+class ConcurrentRefundRequestTestCase(RefundFixtureMixin, TransactionTestCase):
+    reset_sequences = True
+
+    def setUp(self):
+        self.create_refund_fixture()
+
+    @skipUnlessDBFeature('has_select_for_update')
+    def test_concurrent_requests_cannot_reserve_more_than_paid_amount(self):
+        barrier = Barrier(2)
+        outcomes = Queue()
+
+        def request_from_thread(key):
+            close_old_connections()
+            try:
+                barrier.wait(timeout=10)
+                request_refund(
+                    payment_id=self.payment.pk,
+                    amount=Decimal('60000.00'),
+                    idempotency_key=key,
+                )
+                outcomes.put('created')
+            except RefundAmountError:
+                outcomes.put('rejected')
+            except Exception as exc:
+                outcomes.put(exc)
+            finally:
+                close_old_connections()
+
+        threads = [
+            Thread(target=request_from_thread, args=('concurrent-a',)),
+            Thread(target=request_from_thread, args=('concurrent-b',)),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=20)
+
+        self.assertTrue(all(not thread.is_alive() for thread in threads))
+        results = [outcomes.get_nowait(), outcomes.get_nowait()]
+        unexpected = [result for result in results if isinstance(result, Exception)]
+        self.assertEqual(unexpected, [])
+        self.assertCountEqual(results, ['created', 'rejected'])
+        self.assertEqual(
+            refund_balance(self.payment.pk).pending_amount,
+            Decimal('60000.00'),
+        )

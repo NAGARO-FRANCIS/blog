@@ -511,6 +511,20 @@ class SasPayIntegrationTests(TestCase):
             f'http://testserver{reverse("logement:saspay_retour", args=[self.reservation.pk])}',
         )
 
+    @override_settings(
+        DEBUG=True,
+        SASPAY_API_KEY='sk_live_example',
+        SASPAY_API_BASE_URL='https://api.saspay.me/api/v1',
+    )
+    @mock.patch('logement.saspay_paiement.build_opener')
+    def test_saspay_live_key_is_rejected_when_debug_is_enabled(self, build_opener):
+        from .saspay_paiement import SasPayNotConfigured, _request
+
+        with self.assertRaisesRegex(SasPayNotConfigured, 'DEBUG=True'):
+            _request('GET', '/payments/')
+
+        build_opener.assert_not_called()
+
     def test_return_confirms_only_after_saspay_reports_success(self):
         paiement = Paiement.objects.create(
             reservation=self.reservation,
@@ -733,6 +747,26 @@ class SasPayIntegrationTests(TestCase):
         proof = verifier_saspay(paiement)
 
         self.assertEqual(proof.status, 'FAILED')
+
+
+class CinetPayEnvironmentTests(TestCase):
+    @override_settings(DEBUG=True)
+    @mock.patch.dict(
+        'os.environ',
+        {
+            'CINETPAY_API_KEY_CI': 'sk_live_example',
+            'CINETPAY_API_PASSWORD_CI': 'example-password',
+        },
+    )
+    @mock.patch('logement.cinetpay_paiement._client', None)
+    @mock.patch('logement.cinetpay_paiement.CinetPayClient')
+    def test_cinetpay_live_key_is_rejected_when_debug_is_enabled(self, client_factory):
+        from .cinetpay_paiement import CinetPayNonConfigure, get_client
+
+        with self.assertRaisesRegex(CinetPayNonConfigure, 'DEBUG=True'):
+            get_client()
+
+        client_factory.assert_not_called()
 
 
 class ReservationSecurityTests(TestCase):

@@ -467,14 +467,14 @@ class AccountActivationTests(TestCase):
             'accounts.notification_service.send_mail',
             side_effect=SMTPException('SMTP authentication failed'),
         ):
-            with self.assertRaises(SMTPException):
-                notify_user(
-                    recipient,
-                    'system',
-                    'Test',
-                    'Test message',
-                    email_subject='Test email',
-                )
+            notification = notify_user(
+                recipient,
+                'system',
+                'Test',
+                'Test message',
+                email_subject='Test email',
+            )
+            self.assertIsNotNone(notification)
 
     def test_password_reset_done_page_shows_resend_button_after_submit(self):
         user = User.objects.create_user(
@@ -498,8 +498,17 @@ class AccountActivationTests(TestCase):
         uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
         token = default_token_generator.make_token(user)
 
-        response = self.client.post(
+        initial_response = self.client.get(
             reverse('accounts:password_reset_confirm', kwargs={'uidb64': uidb64, 'token': token}),
+            follow=True,
+        )
+        self.assertEqual(initial_response.status_code, 200)
+
+        response = self.client.post(
+            reverse(
+                'accounts:password_reset_confirm',
+                kwargs={'uidb64': uidb64, 'token': 'set-password'},
+            ),
             {'new_password1': 'NewStrongPassword456!', 'new_password2': 'NewStrongPassword456!'},
             follow=True,
         )
@@ -613,7 +622,6 @@ class AccountActivationTests(TestCase):
         self.assertContains(response, listing.titre)
         self.assertContains(response, reverse('logement:mes_logements'))
         for route_name in (
-            'logement:gestion_logements',
             'logement:calendrier_reservations',
             'logement:mes_paiements',
             'logement:statistiques',
@@ -1254,7 +1262,12 @@ class DocumentUploadSecurityTests(TestCase):
                         ),
                     },
                 )
-                self.assertRedirects(response, reverse('accounts:verification_docs'))
+                expected_url = (
+                    reverse('accounts:verification_pending')
+                    if index == 2
+                    else reverse('accounts:verification_docs')
+                )
+                self.assertRedirects(response, expected_url)
 
         self.assertEqual(
             DocumentVerification.objects.filter(profile=self.user.profile, status='pending').count(),

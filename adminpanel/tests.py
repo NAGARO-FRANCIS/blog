@@ -1,4 +1,5 @@
 import io
+from datetime import date
 import tempfile
 from unittest import mock
 
@@ -205,8 +206,8 @@ class AdminPanelDashboardTests(TestCase):
             client_nom='Client test',
             client_email='client@example.com',
             client_telephone='+2250700000000',
-            date_arrivee='2026-09-07',
-            date_depart='2026-09-10',
+            date_arrivee=date(2026, 9, 7),
+            date_depart=date(2026, 9, 10),
             nombre_personnes=1,
             nombre_chambres=1,
             prix_par_nuit=10000,
@@ -477,7 +478,7 @@ class AdminPanelDashboardTests(TestCase):
         professional_profile.refresh_from_db()
         self.assertTrue(professional_profile.is_verified)
         review_queue = self.client.get(reverse('adminpanel:hotels_residences'))
-        self.assertEqual(review_queue.context['items'].paginator.count, 0)
+        self.assertEqual(len(review_queue.context['items']), 0)
         verified_list = self.client.get(
             reverse('adminpanel:hotels_residences'),
             {'statut': 'verified'},

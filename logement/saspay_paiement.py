@@ -19,7 +19,7 @@ class SasPayError(Exception):
 
 
 class SasPayNotConfigured(SasPayError):
-    """The SasPay API key is missing."""
+    """The SasPay API key is missing or disallowed in the current environment."""
 
 
 class SasPayAPIError(SasPayError):
@@ -67,6 +67,10 @@ def _request(method, path, payload=None):
                 status_code=401,
             )
     elif api_key.startswith('sk_live_'):
+        if settings.DEBUG:
+            raise SasPayNotConfigured(
+                'Live SasPay credentials are not allowed when DEBUG=True'
+            )
         base_url = 'https://api.saspay.me/api/v1'
         if configured and configured.rstrip('/') not in (
             'https://api.saspay.me/api/v1',

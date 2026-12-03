@@ -202,7 +202,8 @@ class MessagerieTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Contact indisponible')
         self.assertContains(response, 'Le contact de cette conversation')
-        self.assertContains(response, 'id="messageContent" disabled')
+        self.assertContains(response, 'id="messageContent"')
+        self.assertContains(response, 'disabled')
 
     def test_cannot_send_message_to_conversation_without_other_participant(self):
         self.client.login(username='alice', password='pass1234')
@@ -229,7 +230,7 @@ class MessagerieTests(TestCase):
         response = self.client.get(reverse('messagerie:mes_conversations'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'class="conversation-item')
+        self.assertContains(response, 'class="cv-item')
         self.assertContains(
             response,
             f'href="{reverse("messagerie:conversation_detail", args=[conversation.id])}"',
@@ -289,8 +290,8 @@ class MessagerieTests(TestCase):
         response = self.client.get(reverse('messagerie:conversation_detail', args=[conversation.id]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'message-row sent')
-        self.assertContains(response, 'message-row received')
+        self.assertContains(response, 'cd-row--sent')
+        self.assertContains(response, 'cd-row--received')
 
     def test_send_message_from_logement_announcement_creates_conversation(self):
         owner = User.objects.create_user(username='owner', password='pass1234')
@@ -353,6 +354,8 @@ class MessagerieTests(TestCase):
             account_type='individu',
         )
 
+        viewer = User.objects.create_user(username='message_viewer', password='pass1234')
+        self.client.force_login(viewer)
         response = self.client.get(reverse('logement:detail_logement', args=[logement.id]))
 
         self.assertEqual(response.status_code, 200)

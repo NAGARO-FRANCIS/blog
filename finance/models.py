@@ -1,6 +1,8 @@
 import uuid
 
 from django.conf import settings
+from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
@@ -354,6 +356,333 @@ class Revenu(models.Model):
 
     def __str__(self):
         return f'{self.reference} - {self.amount} {self.currency}'
+
+
+class JournalAuditFinancier(models.Model):
+    """Append-only financial event record.
+
+    Keep ``changes`` limited to approved, non-sensitive business fields. Database
+    triggers installed by the migration reject ordinary UPDATE and DELETE
+    statements; SQLite file access and privileged PostgreSQL roles remain outside
+    that guarantee.
+    """
+
+    class EventType(models.TextChoices):
+        CREATED = 'created', 'Created'
+        STATUS_CHANGED = 'status_changed', 'Status changed'
+        ACCOUNTING_ADJUSTMENT_CREATED = (
+            'accounting_adjustment_created',
+            'Accounting adjustment created',
+        )
+        PROVIDER_RESULT = 'provider_result', 'Provider result'
+        OPERATION_RECORDED = 'operation_recorded', 'Operation recorded'
+
+    class Source(models.TextChoices):
+        USER = 'user', 'User'
+        SERVICE = 'service', 'Service'
+        SYSTEM = 'system', 'System'
+        PROVIDER = 'provider', 'Provider'
+        IMPORT = 'import', 'Import'
+
+    class ActorType(models.TextChoices):
+        USER = 'user', 'User'
+        SERVICE = 'service', 'Service'
+        SYSTEM = 'system', 'System'
+        PROVIDER = 'provider', 'Provider'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    correlation_id = models.UUIDField(default=uuid.uuid4, db_index=True)
+    causation_id = models.UUIDField(null=True, blank=True, db_index=True)
+    content_type = models.ForeignKey(
+        ContentType,
+        on_delete=models.PROTECT,
+        related_name='financial_audit_events',
+    )
+    object_id = models.CharField(max_length=64)
+    content_object = GenericForeignKey('content_type', 'object_id')
+    object_reference = models.CharField(max_length=255, blank=True)
+    event_type = models.CharField(max_length=40, choices=EventType.choices)
+    previous_status = models.CharField(max_length=32, blank=True)
+    new_status = models.CharField(max_length=32, blank=True)
+    source = models.CharField(max_length=16, choices=Source.choices)
+    producer = models.CharField(max_length=100)
+    actor_type = models.CharField(max_length=16, choices=ActorType.choices)
+    actor_reference = models.CharField(max_length=255, blank=True)
+    idempotency_key = models.CharField(max_length=255, null=True, blank=True)
+    reason = models.TextField(blank=True)
+    changes = models.JSONField(default=dict, blank=True)
+    occurred_at = models.DateTimeField(null=True, blank=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['recorded_at', 'id']
+        indexes = [
+            models.Index(
+                fields=['correlation_id', 'recorded_at'],
+                name='finance_audit_corr_dt_idx',
+            ),
+            models.Index(
+                fields=['content_type', 'object_id', 'recorded_at'],
+                name='finance_audit_object_dt_idx',
+            ),
+            models.Index(
+                fields=['causation_id'],
+                name='finance_audit_causation_idx',
+            ),
+            models.Index(
+                fields=['event_type', 'recorded_at'],
+                name='finance_audit_event_dt_idx',
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=[
+                    'producer',
+                    'idempotency_key',
+                    'content_type',
+                    'object_id',
+                    'event_type',
+                ],
+                condition=Q(idempotency_key__isnull=False),
+                name='finance_audit_event_dedupe_uniq',
+            ),
+            models.CheckConstraint(
+                condition=Q(event_type__in=[
+                    'created',
+                    'status_changed',
+                    'accounting_adjustment_created',
+                    'provider_result',
+                    'operation_recorded',
+                ]),
+                name='finance_audit_event_type_valid',
+            ),
+            models.CheckConstraint(
+                condition=Q(source__in=[
+                    'user',
+                    'service',
+                    'system',
+                    'provider',
+                    'import',
+                ]),
+                name='finance_audit_source_valid',
+            ),
+            models.CheckConstraint(
+                condition=Q(actor_type__in=[
+                    'user',
+                    'service',
+                    'system',
+                    'provider',
+                ]),
+                name='finance_audit_actor_type_valid',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~Q(actor_type='user')
+                    | Q(actor_reference__gt='')
+                ),
+                name='finance_audit_user_actor_required',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(idempotency_key__isnull=True)
+                    | ~Q(idempotency_key='')
+                ),
+                name='finance_audit_idempotency_nonempty',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~Q(event_type='status_changed')
+                    | (
+                        Q(previous_status__gt='')
+                        & Q(new_status__gt='')
+                    )
+                ),
+                name='finance_audit_status_values_required',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.event_type}: {self.object_reference or self.object_id}'
+
+
+class Remboursement(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        SUCCEEDED = 'succeeded', 'Succeeded'
+        FAILED = 'failed', 'Failed'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    reference = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
+    idempotency_key = models.CharField(max_length=255, unique=True)
+    payment = models.ForeignKey(
+        'logement.Paiement',
+        on_delete=models.PROTECT,
+        related_name='refunds',
+    )
+    transaction = models.ForeignKey(
+        TransactionFinanciere,
+        on_delete=models.PROTECT,
+        related_name='refunds',
+    )
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    environment = models.CharField(
+        max_length=10,
+        choices=EnvironmentChoices.choices,
+    )
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='refunds_requested',
+        null=True,
+        blank=True,
+    )
+    reason = models.TextField(blank=True)
+    provider_reference = models.CharField(
+        max_length=255,
+        unique=True,
+        null=True,
+        blank=True,
+    )
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(
+                fields=['payment', 'status', 'created_at'],
+                name='finance_refund_pay_status_idx',
+            ),
+            models.Index(
+                fields=['transaction', 'status'],
+                name='finance_refund_tx_status_idx',
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(amount__gt=0),
+                name='finance_refund_amount_positive',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.reference} - {self.amount} {self.currency} ({self.status})'
+
+
+class RemboursementHistorique(models.Model):
+    class EventType(models.TextChoices):
+        CREATED = 'created', 'Created'
+        SUBMITTED = 'submitted', 'Submitted'
+        STATUS_CHANGED = 'status_changed', 'Status changed'
+        PROVIDER_RESULT = 'provider_result', 'Provider result'
+
+    class Source(models.TextChoices):
+        SYSTEM = 'system', 'System'
+        PROVIDER = 'provider', 'Provider'
+        USER = 'user', 'User'
+
+    refund = models.ForeignKey(
+        Remboursement,
+        on_delete=models.PROTECT,
+        related_name='history',
+    )
+    previous_status = models.CharField(
+        max_length=20,
+        choices=Remboursement.Status.choices,
+        blank=True,
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=Remboursement.Status.choices,
+    )
+    event_type = models.CharField(max_length=20, choices=EventType.choices)
+    source = models.CharField(max_length=20, choices=Source.choices)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='refund_status_changes',
+        null=True,
+        blank=True,
+    )
+    provider_reference = models.CharField(max_length=255, blank=True)
+    note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at', 'pk']
+        indexes = [
+            models.Index(
+                fields=['refund', 'created_at'],
+                name='finance_ref_hist_date_idx',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.refund.reference}: {self.previous_status} -> {self.status}'
+
+
+class RemboursementEcritureComptable(models.Model):
+    """Append-only reversal magnitudes allocated from the original frozen split."""
+
+    refund = models.OneToOneField(
+        Remboursement,
+        on_delete=models.PROTECT,
+        related_name='accounting_entry',
+    )
+    transaction = models.ForeignKey(
+        TransactionFinanciere,
+        on_delete=models.PROTECT,
+        related_name='refund_adjustments',
+    )
+    revenue = models.ForeignKey(
+        Revenu,
+        on_delete=models.PROTECT,
+        related_name='refund_adjustments',
+        null=True,
+        blank=True,
+    )
+    commission = models.ForeignKey(
+        Commission,
+        on_delete=models.PROTECT,
+        related_name='refund_adjustments',
+        null=True,
+        blank=True,
+    )
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    ivoire_connect_amount = models.DecimalField(max_digits=14, decimal_places=2)
+    partner_amount = models.DecimalField(max_digits=14, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at', 'pk']
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(amount__gt=0)
+                    & Q(ivoire_connect_amount__gte=0)
+                    & Q(partner_amount__gte=0)
+                ),
+                name='finance_ref_entry_positive',
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    amount=F('ivoire_connect_amount') + F('partner_amount')
+                ),
+                name='finance_ref_entry_split',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.refund.reference} - {self.amount} {self.currency}'
 
 
 class Depense(models.Model):
