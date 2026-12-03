@@ -38,6 +38,14 @@ from .services.transactions import (
     FinancialAccountingError,
     account_existing_payment,
 )
+from .services.commissions import (
+    CommissionConsistencyError,
+    calculate_reservation_commission,
+)
+from .services.revenus import (
+    RevenueConsistencyError,
+    ensure_revenue_for_confirmed_transaction,
+)
 from .services.refunds import (
     RefundAmountError,
     RefundIdempotencyConflict,
@@ -255,6 +263,93 @@ class FinancialAccountingServiceTestCase(TestCase):
         )
         self.assertEqual(Revenu.objects.filter(transaction=first).count(), 1)
 
+    def test_commission_collision_returns_matching_existing_commission(self):
+        existing = calculate_reservation_commission(
+            paiement=self.payment,
+            commission_rate=Decimal('10'),
+            environment='live',
+        )
+
+        with (
+            mock.patch(
+                'finance.services.commissions._find_existing_commission',
+                side_effect=[None, existing],
+            ),
+            mock.patch(
+                'finance.services.commissions.Commission.objects.create',
+                side_effect=IntegrityError('simulated unique collision'),
+            ),
+        ):
+            recovered = calculate_reservation_commission(
+                paiement=self.payment,
+                commission_rate=Decimal('10'),
+                environment='live',
+            )
+
+        self.assertEqual(recovered.pk, existing.pk)
+        self.assertEqual(recovered.reference, existing.reference)
+        self.assertEqual(
+            Commission.objects.filter(reservation=self.reservation).count(),
+            1,
+        )
+
+    def test_commission_rejects_repeated_request_with_different_rate(self):
+        calculate_reservation_commission(
+            paiement=self.payment,
+            commission_rate=Decimal('10'),
+            environment='live',
+        )
+
+        with self.assertRaises(CommissionConsistencyError):
+            calculate_reservation_commission(
+                paiement=self.payment,
+                commission_rate=Decimal('12'),
+                environment='live',
+            )
+
+    def test_revenue_collision_returns_matching_existing_revenue(self):
+        financial_transaction = self.create_transaction()
+        existing = ensure_revenue_for_confirmed_transaction(
+            transaction_record=financial_transaction,
+        )
+
+        with (
+            mock.patch(
+                'finance.services.revenus._find_existing_revenue',
+                side_effect=[None, existing],
+            ),
+            mock.patch(
+                'finance.services.revenus.Revenu.objects.create',
+                side_effect=IntegrityError('simulated unique collision'),
+            ),
+        ):
+            recovered = ensure_revenue_for_confirmed_transaction(
+                transaction_record=financial_transaction,
+            )
+
+        self.assertEqual(recovered.pk, existing.pk)
+        self.assertEqual(recovered.reference, existing.reference)
+        self.assertEqual(
+            Revenu.objects.filter(transaction=financial_transaction).count(),
+            1,
+        )
+
+    def test_revenue_rejects_existing_amount_mismatch(self):
+        financial_transaction = self.create_transaction()
+        Revenu.objects.create(
+            transaction=financial_transaction,
+            source=Revenu.Source.SUBSCRIPTION,
+            amount=Decimal('14999.00'),
+            currency='XOF',
+            status=Revenu.Status.COLLECTED,
+            environment='live',
+        )
+
+        with self.assertRaises(RevenueConsistencyError):
+            ensure_revenue_for_confirmed_transaction(
+                transaction_record=financial_transaction,
+            )
+
     @override_settings(SASPAY_API_KEY='sk_live_example', DEBUG=False)
     def test_failed_payment_creates_nothing(self):
         self.payment.statut = 'failed'
@@ -428,6 +523,119 @@ class FinancialAccountingServiceTestCase(TestCase):
                     starts_at=now + timedelta(days=31),
                     ends_at=now + timedelta(days=61),
                 )
+
+
+class ConcurrentAccountingCreationTestCase(TransactionTestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username='concurrent-accounting-user',
+            password='test-password',
+        )
+        self.logement = Logement.objects.create(
+            titre='Concurrent accounting residence',
+            description='Test residence',
+            ville='Abidjan',
+            account_type='residence',
+            proprietaire=self.user,
+        )
+        self.reservation = Reservation.objects.create(
+            logement=self.logement,
+            client_user=self.user,
+            client_nom='Concurrent User',
+            client_email='concurrent@example.com',
+            client_telephone='+22500000000',
+            date_arrivee=timezone.localdate(),
+            date_depart=timezone.localdate() + timedelta(days=1),
+            nombre_personnes=1,
+            prix_par_nuit=Decimal('100000.00'),
+            nombre_nuits=1,
+            prix_total=Decimal('100000.00'),
+            frais_service=Decimal('0.00'),
+            frais_nettoyage_reservation=Decimal('0.00'),
+            montant_final=Decimal('100000.00'),
+            statut='pending',
+            paye=False,
+        )
+        self.payment = Paiement.objects.create(
+            reservation=self.reservation,
+            montant=Decimal('100000.00'),
+            methode='saspay',
+            statut='completed',
+            completed_at=timezone.now(),
+        )
+        self.financial_transaction = TransactionFinanciere.objects.create(
+            source=TransactionFinanciere.Source.RESERVATION,
+            gross_amount=Decimal('100000.00'),
+            ivoire_connect_amount=Decimal('10000.00'),
+            partner_amount=Decimal('90000.00'),
+            currency='XOF',
+            payment_method=TransactionFinanciere.PaymentMethod.SASPAY,
+            status=TransactionFinanciere.Status.CONFIRMED,
+            environment='live',
+            user=self.user,
+            payment=self.payment,
+            reservation=self.reservation,
+            confirmed_at=timezone.now(),
+        )
+
+    def _assert_two_calls_return_same_row(self, operation, model):
+        barrier = Barrier(2)
+        results = Queue()
+
+        def run_operation():
+            close_old_connections()
+            try:
+                barrier.wait(timeout=10)
+                results.put(operation().pk)
+            except Exception as exc:
+                results.put(exc)
+            finally:
+                close_old_connections()
+
+        threads = [Thread(target=run_operation) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=20)
+
+        self.assertTrue(all(not thread.is_alive() for thread in threads))
+        outcomes = [results.get_nowait(), results.get_nowait()]
+        errors = [outcome for outcome in outcomes if isinstance(outcome, Exception)]
+        self.assertEqual(errors, [])
+        self.assertEqual(outcomes[0], outcomes[1])
+        self.assertEqual(model.objects.count(), 1)
+
+    @skipUnlessDBFeature('has_select_for_update')
+    def test_simultaneous_commission_creation_returns_one_commission(self):
+        def create_commission():
+            payment = Paiement.objects.select_related('reservation').get(
+                pk=self.payment.pk,
+            )
+            return calculate_reservation_commission(
+                paiement=payment,
+                commission_rate=Decimal('10'),
+                environment='live',
+            )
+
+        self._assert_two_calls_return_same_row(create_commission, Commission)
+
+    @skipUnlessDBFeature('has_select_for_update')
+    def test_simultaneous_revenue_creation_returns_one_revenue(self):
+        calculate_reservation_commission(
+            paiement=self.payment,
+            commission_rate=Decimal('10'),
+            environment='live',
+        )
+
+        def create_revenue():
+            financial_transaction = TransactionFinanciere.objects.get(
+                pk=self.financial_transaction.pk,
+            )
+            return ensure_revenue_for_confirmed_transaction(
+                transaction_record=financial_transaction,
+            )
+
+        self._assert_two_calls_return_same_row(create_revenue, Revenu)
 
 
 class RefundFixtureMixin:

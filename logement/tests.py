@@ -525,6 +525,34 @@ class SasPayIntegrationTests(TestCase):
 
         build_opener.assert_not_called()
 
+    @override_settings(
+        DEBUG=False,
+        SASPAY_API_KEY='sk_test_example',
+        SASPAY_API_BASE_URL='',
+    )
+    @mock.patch('logement.saspay_paiement.build_opener')
+    def test_saspay_test_key_requires_an_explicit_sandbox_url(self, build_opener):
+        from .saspay_paiement import SasPayAPIError, _request
+
+        with self.assertRaisesRegex(SasPayAPIError, 'sandbox API URL'):
+            _request('GET', '/payments/')
+
+        build_opener.assert_not_called()
+
+    @override_settings(
+        DEBUG=False,
+        SASPAY_API_KEY='sk_test_example',
+        SASPAY_API_BASE_URL='https://api.saspay.me/api/v1',
+    )
+    @mock.patch('logement.saspay_paiement.build_opener')
+    def test_saspay_test_key_rejects_the_production_url(self, build_opener):
+        from .saspay_paiement import SasPayAPIError, _request
+
+        with self.assertRaisesRegex(SasPayAPIError, 'sandbox API URL'):
+            _request('GET', '/payments/')
+
+        build_opener.assert_not_called()
+
     def test_return_confirms_only_after_saspay_reports_success(self):
         paiement = Paiement.objects.create(
             reservation=self.reservation,

@@ -61,7 +61,7 @@ def _request(method, path, payload=None):
     configured = getattr(settings, 'SASPAY_API_BASE_URL', '').strip()
     if api_key.startswith('sk_test_'):
         base_url = 'https://sandbox-api.saspay.me/api/v1'
-        if configured and configured.rstrip('/') != 'https://sandbox-api.saspay.me/api/v1':
+        if configured.rstrip('/') != base_url:
             raise SasPayAPIError(
                 'sk_test_ key must use the SasPay sandbox API URL',
                 status_code=401,
@@ -72,9 +72,7 @@ def _request(method, path, payload=None):
                 'Live SasPay credentials are not allowed when DEBUG=True'
             )
         base_url = 'https://api.saspay.me/api/v1'
-        if configured and configured.rstrip('/') not in (
-            'https://api.saspay.me/api/v1',
-        ):
+        if configured.rstrip('/') != base_url:
             raise SasPayAPIError(
                 'sk_live_ key must use the SasPay production API URL',
                 status_code=401,

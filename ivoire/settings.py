@@ -14,28 +14,66 @@ from pathlib import Path
 import os
 from dotenv import load_dotenv
 
-# Load local settings from the project root.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(PROJECT_ROOT / '.env.local')
-load_dotenv(PROJECT_ROOT / '.env')
+_process_environment = os.getenv('DJANGO_ENV', '').strip().lower()
+if _process_environment:
+    DJANGO_ENV = _process_environment
+    if DJANGO_ENV == 'development':
+        load_dotenv(PROJECT_ROOT / '.env.local')
+        load_dotenv(PROJECT_ROOT / '.env')
+else:
+    load_dotenv(PROJECT_ROOT / '.env.local')
+    load_dotenv(PROJECT_ROOT / '.env')
+    DJANGO_ENV = os.getenv('DJANGO_ENV', '').strip().lower()
+
+ENVIRONMENTS = ('development', 'test', 'staging', 'production')
+if DJANGO_ENV not in ENVIRONMENTS:
+    raise RuntimeError(
+        'DJANGO_ENV doit être explicitement défini à development, test, '
+        'staging ou production.'
+    )
+if DJANGO_ENV != 'development' and not _process_environment:
+    raise RuntimeError(
+        'DJANGO_ENV doit être fourni par le processus pour test, staging et production.'
+    )
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 BASE_DIR = PROJECT_ROOT
 
 # SECURITY WARNING: keep the secret key used in production secret!
-# La cle est desormais lue depuis .env.local / .env — jamais codee en dur.
-# Genere une vraie cle avec:
-#   python manage.py shell -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
-SECRET_KEY = os.getenv('SECRET_KEY')
+# En production, les variables doivent venir de l'environnement du processus.
+SECRET_KEY = os.getenv('SECRET_KEY', '').strip()
 if not SECRET_KEY:
-    raise RuntimeError(
-        "SECRET_KEY manquant. Definis-le dans .env.local (dev) ou dans les variables "
-        "d'environnement du serveur (production)."
+    raise RuntimeError('SECRET_KEY doit être configurée.')
+
+if DJANGO_ENV == 'production':
+    insecure_secret_markers = (
+        'django-insecure-',
+        'change-me',
+        'changeme',
+        'replace-me',
+        'example',
+        'placeholder',
     )
+    if len(SECRET_KEY) < 50 or any(
+        marker in SECRET_KEY.lower() for marker in insecure_secret_markers
+    ):
+        raise RuntimeError(
+            'SECRET_KEY de production doit être une clé aléatoire d’au moins '
+            '50 caractères, pas une valeur de démonstration.'
+        )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv('DEBUG', 'False').strip().lower() in ('true', '1', 'yes')
+_debug_value = os.getenv(
+    'DEBUG',
+    'True' if DJANGO_ENV == 'development' else 'False',
+).strip().lower()
+if _debug_value not in ('true', '1', 'yes', 'false', '0', 'no'):
+    raise RuntimeError('DEBUG doit être un booléen valide.')
+DEBUG = _debug_value in ('true', '1', 'yes')
+if DJANGO_ENV == 'production' and DEBUG:
+    raise RuntimeError('DEBUG=True est interdit en production.')
 
 # En dev: localhost/127.0.0.1 par defaut. En prod: definir ALLOWED_HOSTS dans .env
 # (liste separee par des virgules, ex: ALLOWED_HOSTS=monsite.ci,www.monsite.ci)
@@ -43,14 +81,20 @@ _allowed_hosts_env = os.getenv('ALLOWED_HOSTS', '').strip()
 if _allowed_hosts_env:
     ALLOWED_HOSTS = [h.strip() for h in _allowed_hosts_env.split(',') if h.strip()]
 else:
-   ALLOWED_HOSTS = [
-    'localhost',
-    '127.0.0.1',
-    '192.168.1.6',
-    '192.168.4.2',
-    '192.168.1.86',
-    'testserver',
-]
+    ALLOWED_HOSTS = [
+        'localhost',
+        '127.0.0.1',
+        '192.168.1.6',
+        '192.168.4.2',
+        '192.168.1.86',
+        'testserver',
+    ]
+
+if DJANGO_ENV == 'production':
+    if not _allowed_hosts_env or not ALLOWED_HOSTS or '*' in ALLOWED_HOSTS:
+        raise RuntimeError(
+            'ALLOWED_HOSTS doit contenir explicitement les domaines de production.'
+        )
 
 # CSRF_TRUSTED_ORIGINS (necessaire en prod HTTPS derriere un domaine, ex: https://monsite.ci)
 _csrf_trusted_env = os.getenv('CSRF_TRUSTED_ORIGINS', '').strip()
@@ -58,7 +102,7 @@ if _csrf_trusted_env:
     CSRF_TRUSTED_ORIGINS = [o.strip() for o in _csrf_trusted_env.split(',') if o.strip()]
 
 # Durcissement HTTPS/cookies — actif uniquement quand DEBUG=False
-if not DEBUG:
+if not DEBUG and DJANGO_ENV != 'test':
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'True').strip().lower() in ('true', '1', 'yes')
@@ -134,7 +178,20 @@ WSGI_APPLICATION = 'ivoire.wsgi.application'
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
 DB_ENGINE = os.getenv('DB_ENGINE', 'sqlite').strip().lower()
-if DB_ENGINE == 'sqlite':
+if DJANGO_ENV == 'production' and DB_ENGINE == 'sqlite':
+    raise RuntimeError('SQLite est interdit en production; configure PostgreSQL.')
+
+if DJANGO_ENV == 'test':
+    if DB_ENGINE not in ('sqlite', ''):
+        raise RuntimeError('L’environnement test doit utiliser sa base SQLite temporaire.')
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': ':memory:',
+            'OPTIONS': {'timeout': 20},
+        }
+    }
+elif DB_ENGINE == 'sqlite':
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
@@ -231,8 +288,28 @@ ACCOUNT_ACTIVATION_DAYS = 7
 # SasPay credentials are backend-only; select test/live credentials with the
 # corresponding key prefix while keeping the API host unchanged.
 SASPAY_API_KEY = os.getenv('SASPAY_API_KEY', '').strip()
-SASPAY_API_BASE_URL = 'https://api.saspay.me/api/v1'
+SASPAY_API_BASE_URL = os.getenv('SASPAY_API_BASE_URL', '').strip().rstrip('/')
+SASPAY_WEBHOOK_SECRET = os.getenv('SASPAY_WEBHOOK_SECRET', '').strip()
 APP_URL = os.getenv('APP_URL', '').strip().rstrip('/')
+
+if SASPAY_API_KEY:
+    if DJANGO_ENV == 'production':
+        expected_saspay_prefix = 'sk_live_'
+        expected_saspay_url = 'https://api.saspay.me/api/v1'
+    else:
+        expected_saspay_prefix = 'sk_test_'
+        expected_saspay_url = 'https://sandbox-api.saspay.me/api/v1'
+
+    if not SASPAY_API_KEY.startswith(expected_saspay_prefix):
+        raise RuntimeError(
+            f'SASPAY_API_KEY doit utiliser le préfixe {expected_saspay_prefix} '
+            f'pour DJANGO_ENV={DJANGO_ENV}.'
+        )
+    if SASPAY_API_BASE_URL != expected_saspay_url:
+        raise RuntimeError(
+            'SASPAY_API_BASE_URL doit correspondre à SASPAY_API_KEY et '
+            f'DJANGO_ENV={DJANGO_ENV}.'
+        )
 
 USE_I18N = True
 
