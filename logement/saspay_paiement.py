@@ -54,31 +54,37 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 def _request(method, path, payload=None):
+    if not getattr(settings, 'SASPAY_ENABLED', False):
+        raise SasPayNotConfigured('SasPay is disabled in this environment')
+
     api_key = getattr(settings, 'SASPAY_API_KEY', '').strip()
     if not api_key:
         raise SasPayNotConfigured('SASPAY_API_KEY is not configured')
 
     configured = getattr(settings, 'SASPAY_API_BASE_URL', '').strip()
-    if api_key.startswith('sk_test_'):
-        base_url = 'https://sandbox-api.saspay.me/api/v1'
-        if configured.rstrip('/') != base_url:
-            raise SasPayAPIError(
-                'sk_test_ key must use the SasPay sandbox API URL',
-                status_code=401,
-            )
-    elif api_key.startswith('sk_live_'):
+    if api_key.startswith('sk_live_'):
         if settings.DEBUG:
             raise SasPayNotConfigured(
                 'Live SasPay credentials are not allowed when DEBUG=True'
             )
-        base_url = 'https://api.saspay.me/api/v1'
-        if configured.rstrip('/') != base_url:
-            raise SasPayAPIError(
-                'sk_live_ key must use the SasPay production API URL',
-                status_code=401,
+        if settings.DJANGO_ENV != 'production':
+            raise SasPayNotConfigured(
+                'Live SasPay credentials are allowed only in production'
+            )
+    elif api_key.startswith('sk_test_'):
+        if settings.DJANGO_ENV == 'production':
+            raise SasPayNotConfigured(
+                'Test SasPay credentials are not allowed in production'
             )
     else:
         raise SasPayAPIError('SasPay API key prefix is invalid')
+
+    base_url = 'https://api.saspay.me/api/v1'
+    if configured.rstrip('/') != base_url:
+        raise SasPayAPIError(
+            'SASPAY_API_BASE_URL must be https://api.saspay.me/api/v1',
+            status_code=401,
+        )
 
     body = json.dumps(payload).encode('utf-8') if payload is not None else None
     request = Request(

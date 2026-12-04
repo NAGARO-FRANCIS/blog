@@ -439,8 +439,9 @@ class SasPayIntegrationTests(TestCase):
         self.client.force_login(self.customer)
 
     @override_settings(
+        SASPAY_ENABLED=True,
         SASPAY_API_KEY='sk_test_example',
-        SASPAY_API_BASE_URL='https://sandbox-api.saspay.me/api/v1',
+        SASPAY_API_BASE_URL='https://api.saspay.me/api/v1',
         APP_URL='https://ivoire.example',
     )
     @mock.patch('logement.saspay_paiement._request')
@@ -487,8 +488,9 @@ class SasPayIntegrationTests(TestCase):
         api_request.assert_called_once()
 
     @override_settings(
+        SASPAY_ENABLED=True,
         SASPAY_API_KEY='sk_test_example',
-        SASPAY_API_BASE_URL='https://sandbox-api.saspay.me/api/v1',
+        SASPAY_API_BASE_URL='https://api.saspay.me/api/v1',
         APP_URL='',
     )
     @mock.patch(
@@ -512,6 +514,7 @@ class SasPayIntegrationTests(TestCase):
         )
 
     @override_settings(
+        SASPAY_ENABLED=True,
         DEBUG=True,
         SASPAY_API_KEY='sk_live_example',
         SASPAY_API_BASE_URL='https://api.saspay.me/api/v1',
@@ -526,6 +529,7 @@ class SasPayIntegrationTests(TestCase):
         build_opener.assert_not_called()
 
     @override_settings(
+        SASPAY_ENABLED=True,
         DEBUG=False,
         SASPAY_API_KEY='sk_test_example',
         SASPAY_API_BASE_URL='',
@@ -534,25 +538,43 @@ class SasPayIntegrationTests(TestCase):
     def test_saspay_test_key_requires_an_explicit_sandbox_url(self, build_opener):
         from .saspay_paiement import SasPayAPIError, _request
 
-        with self.assertRaisesRegex(SasPayAPIError, 'sandbox API URL'):
+        with self.assertRaisesRegex(SasPayAPIError, 'https://api.saspay.me/api/v1'):
             _request('GET', '/payments/')
 
         build_opener.assert_not_called()
 
     @override_settings(
+        SASPAY_ENABLED=True,
         DEBUG=False,
         SASPAY_API_KEY='sk_test_example',
         SASPAY_API_BASE_URL='https://api.saspay.me/api/v1',
     )
     @mock.patch('logement.saspay_paiement.build_opener')
-    def test_saspay_test_key_rejects_the_production_url(self, build_opener):
-        from .saspay_paiement import SasPayAPIError, _request
+    def test_saspay_test_key_uses_the_documented_api_url(self, build_opener):
+        from .saspay_paiement import _request
 
-        with self.assertRaisesRegex(SasPayAPIError, 'sandbox API URL'):
+        api_response = mock.MagicMock()
+        api_response.__enter__.return_value.read.return_value = b'{}'
+        build_opener.return_value.open.return_value = api_response
+        _request('GET', '/payments/')
+
+        build_opener.assert_called_once()
+
+    @override_settings(
+        SASPAY_ENABLED=False,
+        SASPAY_API_KEY='sk_test_example',
+        SASPAY_API_BASE_URL='https://api.saspay.me/api/v1',
+    )
+    @mock.patch('logement.saspay_paiement.build_opener')
+    def test_disabled_saspay_never_contacts_provider(self, build_opener):
+        from .saspay_paiement import SasPayNotConfigured, _request
+
+        with self.assertRaisesRegex(SasPayNotConfigured, 'disabled'):
             _request('GET', '/payments/')
 
         build_opener.assert_not_called()
 
+    @override_settings(SASPAY_API_KEY='sk_test_example')
     def test_return_confirms_only_after_saspay_reports_success(self):
         paiement = Paiement.objects.create(
             reservation=self.reservation,
@@ -603,6 +625,7 @@ class SasPayIntegrationTests(TestCase):
         self.assertTrue(self.reservation.paye)
         self.assertEqual(self.reservation.statut, 'confirmed')
 
+    @override_settings(SASPAY_API_KEY='sk_test_example')
     def test_pending_saspay_status_does_not_confirm_reservation(self):
         paiement = Paiement.objects.create(
             reservation=self.reservation,
@@ -778,7 +801,17 @@ class SasPayIntegrationTests(TestCase):
 
 
 class CinetPayEnvironmentTests(TestCase):
-    @override_settings(DEBUG=True)
+    @override_settings(CINETPAY_ENABLED=False)
+    @mock.patch('logement.cinetpay_paiement.CinetPayClient')
+    def test_disabled_cinetpay_never_creates_a_client(self, client_factory):
+        from .cinetpay_paiement import CinetPayNonConfigure, get_client
+
+        with self.assertRaisesRegex(CinetPayNonConfigure, 'disabled'):
+            get_client()
+
+        client_factory.assert_not_called()
+
+    @override_settings(DEBUG=True, CINETPAY_ENABLED=True)
     @mock.patch.dict(
         'os.environ',
         {

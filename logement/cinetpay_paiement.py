@@ -43,6 +43,8 @@ class CinetPayNonConfigure(Exception):
 
 def get_client():
     global _client
+    if not settings.CINETPAY_ENABLED:
+        raise CinetPayNonConfigure('CinetPay is disabled in this environment')
     cle = os.getenv('CINETPAY_API_KEY_CI', '').strip()
     mot_de_passe = os.getenv('CINETPAY_API_PASSWORD_CI', '').strip()
     if not cle or not mot_de_passe:
@@ -50,6 +52,10 @@ def get_client():
     if settings.DEBUG and cle.startswith('sk_live_'):
         raise CinetPayNonConfigure(
             'Les identifiants CinetPay de production sont interdits lorsque DEBUG=True'
+        )
+    if cle.startswith('sk_live_') and settings.DJANGO_ENV != 'production':
+        raise CinetPayNonConfigure(
+            'Les identifiants CinetPay live sont interdits hors production'
         )
     if _client is None:
         _client = CinetPayClient(ClientConfig(

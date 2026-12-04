@@ -1,0 +1,47 @@
+services:
+  - type: web
+    name: ivoire-connect-staging
+    runtime: python
+    plan: starter
+    autoDeployTrigger: 'off'
+    buildCommand: bash build.sh
+    preDeployCommand: python manage.py migrate --noinput
+    startCommand: gunicorn ivoire.wsgi:application --bind 0.0.0.0:$PORT
+    healthCheckPath: /
+    disk:
+      name: ivoire-connect-staging-media
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.4
+      - key: DJANGO_ENV
+        value: staging
+      - key: DEBUG
+        value: "False"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DB_ENGINE
+        value: postgresql
+      - key: DB_NAME
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "5432"
+      - key: ALLOWED_HOSTS
+        sync: false
+      - key: CSRF_TRUSTED_ORIGINS
+        sync: false
+      - key: MEDIA_ROOT
+        value: /var/data/media
+      - key: R2_STORAGE_ENABLED
+        value: "False"
+      - key: CINETPAY_ENABLED
+        value: "False"
+      - key: SASPAY_ENABLED
+        value: "False"

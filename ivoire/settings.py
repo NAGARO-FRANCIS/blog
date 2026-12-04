@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 
 from pathlib import Path
 import os
+from urllib.parse import urlsplit
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -41,13 +42,25 @@ if DJANGO_ENV != 'development' and not _process_environment:
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 BASE_DIR = PROJECT_ROOT
 
+
+def _environment_flag(name, default):
+    value = os.getenv(name)
+    if value is None:
+        return default
+    normalized = value.strip().lower()
+    if normalized not in ('true', '1', 'yes', 'false', '0', 'no'):
+        raise RuntimeError(f'{name} doit être un booléen valide.')
+    return normalized in ('true', '1', 'yes')
+
+
 # SECURITY WARNING: keep the secret key used in production secret!
 # En production, les variables doivent venir de l'environnement du processus.
 SECRET_KEY = os.getenv('SECRET_KEY', '').strip()
 if not SECRET_KEY:
     raise RuntimeError('SECRET_KEY doit être configurée.')
 
-if DJANGO_ENV == 'production':
+if DJANGO_ENV in ('staging', 'production'):
+    minimum_secret_length = 50 if DJANGO_ENV == 'production' else 40
     insecure_secret_markers = (
         'django-insecure-',
         'change-me',
@@ -56,22 +69,16 @@ if DJANGO_ENV == 'production':
         'example',
         'placeholder',
     )
-    if len(SECRET_KEY) < 50 or any(
+    if len(SECRET_KEY) < minimum_secret_length or any(
         marker in SECRET_KEY.lower() for marker in insecure_secret_markers
     ):
         raise RuntimeError(
-            'SECRET_KEY de production doit être une clé aléatoire d’au moins '
-            '50 caractères, pas une valeur de démonstration.'
+            f'SECRET_KEY de {DJANGO_ENV} doit être une clé aléatoire d’au moins '
+            f'{minimum_secret_length} caractères, pas une valeur de démonstration.'
         )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-_debug_value = os.getenv(
-    'DEBUG',
-    'True' if DJANGO_ENV == 'development' else 'False',
-).strip().lower()
-if _debug_value not in ('true', '1', 'yes', 'false', '0', 'no'):
-    raise RuntimeError('DEBUG doit être un booléen valide.')
-DEBUG = _debug_value in ('true', '1', 'yes')
+DEBUG = _environment_flag('DEBUG', DJANGO_ENV == 'development')
 if DJANGO_ENV == 'production' and DEBUG:
     raise RuntimeError('DEBUG=True est interdit en production.')
 
@@ -90,25 +97,34 @@ else:
         'testserver',
     ]
 
-if DJANGO_ENV == 'production':
+if DJANGO_ENV in ('staging', 'production'):
     if not _allowed_hosts_env or not ALLOWED_HOSTS or '*' in ALLOWED_HOSTS:
         raise RuntimeError(
-            'ALLOWED_HOSTS doit contenir explicitement les domaines de production.'
+            f'ALLOWED_HOSTS doit contenir explicitement les domaines de {DJANGO_ENV}.'
         )
 
 # CSRF_TRUSTED_ORIGINS (necessaire en prod HTTPS derriere un domaine, ex: https://monsite.ci)
 _csrf_trusted_env = os.getenv('CSRF_TRUSTED_ORIGINS', '').strip()
 if _csrf_trusted_env:
     CSRF_TRUSTED_ORIGINS = [o.strip() for o in _csrf_trusted_env.split(',') if o.strip()]
+elif DJANGO_ENV in ('staging', 'production'):
+    raise RuntimeError(
+        f'CSRF_TRUSTED_ORIGINS doit être configuré pour {DJANGO_ENV}.'
+    )
 
 # Durcissement HTTPS/cookies — actif uniquement quand DEBUG=False
 if not DEBUG and DJANGO_ENV != 'test':
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'True').strip().lower() in ('true', '1', 'yes')
-    SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '3600'))
-    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-    SECURE_HSTS_PRELOAD = True
+    SECURE_SSL_REDIRECT = _environment_flag('SECURE_SSL_REDIRECT', True)
+    default_hsts_seconds = '31536000' if DJANGO_ENV == 'production' else '3600'
+    SECURE_HSTS_SECONDS = int(
+        os.getenv('SECURE_HSTS_SECONDS', default_hsts_seconds)
+    )
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = DJANGO_ENV == 'production'
+    SECURE_HSTS_PRELOAD = DJANGO_ENV == 'production'
+    if DJANGO_ENV in ('staging', 'production'):
+        SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 X_FRAME_OPTIONS = 'DENY'
 SECURE_CONTENT_TYPE_NOSNIFF = True
@@ -152,6 +168,9 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
+if DJANGO_ENV in ('staging', 'production'):
+    MIDDLEWARE.insert(1, 'whitenoise.middleware.WhiteNoiseMiddleware')
+
 ROOT_URLCONF = 'ivoire.urls'
 
 TEMPLATES = [
@@ -179,8 +198,8 @@ WSGI_APPLICATION = 'ivoire.wsgi.application'
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
 DB_ENGINE = os.getenv('DB_ENGINE', 'sqlite').strip().lower()
-if DJANGO_ENV == 'production' and DB_ENGINE == 'sqlite':
-    raise RuntimeError('SQLite est interdit en production; configure PostgreSQL.')
+if DJANGO_ENV in ('staging', 'production') and DB_ENGINE == 'sqlite':
+    raise RuntimeError(f'SQLite est interdit en {DJANGO_ENV}; configure PostgreSQL.')
 
 if DJANGO_ENV == 'test':
     if DB_ENGINE not in ('sqlite', ''):
@@ -286,32 +305,33 @@ DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', EMAIL_HOST_USER or 'no-repl
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 ACCOUNT_ACTIVATION_DAYS = 7
 
-# SasPay credentials are backend-only; select test/live credentials with the
-# corresponding key prefix while keeping the API host unchanged.
+# Payment providers are opt-in outside local development and tests.
+CINETPAY_ENABLED = _environment_flag(
+    'CINETPAY_ENABLED',
+    DJANGO_ENV == 'development',
+)
+if DJANGO_ENV in ('test', 'staging') and CINETPAY_ENABLED:
+    raise RuntimeError('CINETPAY_ENABLED doit rester False en test et en staging.')
+
+SASPAY_ENABLED = _environment_flag(
+    'SASPAY_ENABLED',
+    DJANGO_ENV == 'development',
+)
 SASPAY_API_KEY = os.getenv('SASPAY_API_KEY', '').strip()
-SASPAY_API_BASE_URL = os.getenv('SASPAY_API_BASE_URL', '').strip().rstrip('/')
+SASPAY_API_BASE_URL = 'https://api.saspay.me/api/v1'
 SASPAY_WEBHOOK_SECRET = os.getenv('SASPAY_WEBHOOK_SECRET', '').strip()
 APP_URL = os.getenv('APP_URL', '').strip().rstrip('/')
 
 if SASPAY_API_KEY:
-    if DJANGO_ENV == 'production':
-        expected_saspay_prefix = 'sk_live_'
-        expected_saspay_url = 'https://api.saspay.me/api/v1'
-    else:
-        expected_saspay_prefix = 'sk_test_'
-        expected_saspay_url = 'https://sandbox-api.saspay.me/api/v1'
+    expected_saspay_prefix = (
+        'sk_live_' if DJANGO_ENV == 'production' else 'sk_test_'
+    )
 
     if not SASPAY_API_KEY.startswith(expected_saspay_prefix):
         raise RuntimeError(
             f'SASPAY_API_KEY doit utiliser le préfixe {expected_saspay_prefix} '
             f'pour DJANGO_ENV={DJANGO_ENV}.'
         )
-    if SASPAY_API_BASE_URL != expected_saspay_url:
-        raise RuntimeError(
-            'SASPAY_API_BASE_URL doit correspondre à SASPAY_API_KEY et '
-            f'DJANGO_ENV={DJANGO_ENV}.'
-        )
-
 USE_I18N = True
 
 USE_TZ = True
@@ -321,9 +341,76 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = '/static/'
-STATIC_ROOT = BASE_DIR / 'staticfiles'
+STATIC_ROOT = Path(os.getenv('STATIC_ROOT', str(BASE_DIR / 'staticfiles')))
 STATICFILES_DIRS = [BASE_DIR / 'static']
 
-# Media files (Uploads)
+# Media files remain local unless the production R2 backend is explicitly enabled.
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = Path(os.getenv('MEDIA_ROOT', str(BASE_DIR / 'media')))
+
+R2_STORAGE_ENABLED = _environment_flag('R2_STORAGE_ENABLED', False)
+if R2_STORAGE_ENABLED and DJANGO_ENV != 'production':
+    raise RuntimeError('Le stockage R2 ne peut être activé qu’en production.')
+if DJANGO_ENV == 'production' and not R2_STORAGE_ENABLED:
+    raise RuntimeError('R2_STORAGE_ENABLED doit être True en production.')
+
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': (
+            'whitenoise.storage.CompressedManifestStaticFilesStorage'
+            if DJANGO_ENV in ('staging', 'production')
+            else 'django.contrib.staticfiles.storage.StaticFilesStorage'
+        ),
+    },
+}
+
+if R2_STORAGE_ENABLED:
+    R2_ENDPOINT_URL = os.getenv('R2_ENDPOINT_URL', '').strip().rstrip('/')
+    R2_ACCESS_KEY_ID = os.getenv('R2_ACCESS_KEY_ID', '').strip()
+    R2_SECRET_ACCESS_KEY = os.getenv('R2_SECRET_ACCESS_KEY', '').strip()
+    R2_BUCKET_NAME = os.getenv('R2_BUCKET_NAME', '').strip()
+    r2_required_values = {
+        'R2_ENDPOINT_URL': R2_ENDPOINT_URL,
+        'R2_ACCESS_KEY_ID': R2_ACCESS_KEY_ID,
+        'R2_SECRET_ACCESS_KEY': R2_SECRET_ACCESS_KEY,
+        'R2_BUCKET_NAME': R2_BUCKET_NAME,
+    }
+    missing_r2_values = [
+        name for name, value in r2_required_values.items() if not value
+    ]
+    if missing_r2_values:
+        raise RuntimeError(
+            'Variables R2 manquantes : ' + ', '.join(missing_r2_values)
+        )
+
+    r2_endpoint = urlsplit(R2_ENDPOINT_URL)
+    if (
+        r2_endpoint.scheme != 'https'
+        or not r2_endpoint.hostname
+        or not r2_endpoint.hostname.endswith('.r2.cloudflarestorage.com')
+        or r2_endpoint.path not in ('', '/')
+        or r2_endpoint.query
+        or r2_endpoint.username
+        or r2_endpoint.password
+    ):
+        raise RuntimeError(
+            'R2_ENDPOINT_URL doit être un endpoint HTTPS Cloudflare R2 valide.'
+        )
+
+    STORAGES['default'] = {
+        'BACKEND': 'ivoire.storage.PrivateR2Storage',
+        'OPTIONS': {
+            'access_key': R2_ACCESS_KEY_ID,
+            'secret_key': R2_SECRET_ACCESS_KEY,
+            'bucket_name': R2_BUCKET_NAME,
+            'endpoint_url': R2_ENDPOINT_URL,
+            'region_name': 'auto',
+            'signature_version': 's3v4',
+            'default_acl': None,
+            'querystring_auth': True,
+            'file_overwrite': False,
+        },
+    }

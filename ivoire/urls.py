@@ -17,10 +17,9 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import include, path
-from django.conf import settings
-from django.conf.urls.static import static
 from colocation.views import home
 from accounts.views import set_account_language
+from .media import media_file
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -33,8 +32,5 @@ urlpatterns = [
     path('accounts/', include('accounts.urls')),
     path("admin-ivoire/", include("adminpanel.urls")),
     path('ivoire-finance/', include('financepanel.urls')),
+    path('media/<path:path>', media_file, name='media_file'),
 ]
-
-# Servir les fichiers media en développement
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
