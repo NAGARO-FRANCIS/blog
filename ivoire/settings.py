@@ -139,7 +139,7 @@ ACCOUNT_RATE_LIMITS = {
 
 SMS_BACKEND = os.getenv('SMS_BACKEND', 'console').strip().lower()
 ZAVUDEV_API_KEY = os.getenv('ZAVUDEV_API_KEY', '').strip()
-
+ZAVUDEV_SENDER_ID = os.getenv('ZAVUDEV_SENDER_ID', '').strip()
 # Application definition
 
 INSTALLED_APPS = [
