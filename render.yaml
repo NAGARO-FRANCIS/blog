@@ -5,10 +5,9 @@ services:
     plan: free
     autoDeployTrigger: 'off'
     buildCommand: bash build.sh
-    preDeployCommand: python manage.py migrate --noinput
-    startCommand: gunicorn ivoire.wsgi:application --bind 0.0.0.0:$PORT
+    startCommand: python manage.py migrate --noinput && gunicorn ivoire.wsgi:application --bind 0.0.0.0:$PORT
     healthCheckPath: /
-    
+
     envVars:
       - key: PYTHON_VERSION
         value: 3.14.4
@@ -34,8 +33,6 @@ services:
         sync: false
       - key: CSRF_TRUSTED_ORIGINS
         sync: false
-      - key: MEDIA_ROOT
-        value: /var/data/media
       - key: R2_STORAGE_ENABLED
         value: "False"
       - key: CINETPAY_ENABLED
