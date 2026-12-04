@@ -1025,11 +1025,7 @@ class AccountActivationTests(TestCase):
             headers['content-type'],
             'application/json',
         )
-        self.assertEqual(
-            headers['zavu-sender'],
-            'test-sender-id',
-        )
-
+        self.assertNotIn('zavu-sender', headers),
         self.assertEqual(
             json.loads(request.data),
             {
@@ -1051,20 +1047,6 @@ class AccountActivationTests(TestCase):
             send_sms('+22501020304', 'Code de test')
         )
         urlopen_mock.assert_not_called()
-
-    @override_settings(
-        DEBUG=False,
-        SMS_BACKEND='zavudev',
-        ZAVUDEV_API_KEY='test-api-key',
-        ZAVUDEV_SENDER_ID='',
-    )
-    @mock.patch('accounts.sms.urlopen')
-    def test_zavudev_sms_fails_without_sender_id(self, urlopen_mock):
-        self.assertFalse(
-            send_sms('+22501020304', 'Code de test')
-        )
-        urlopen_mock.assert_not_called()
-
     @mock.patch('accounts.views.send_sms', return_value=True)
     def test_resend_phone_code_refuses_ambiguous_phone_number(self, send_sms_mock):
         users = [

@@ -37,12 +37,6 @@ def send_sms(phone_number: str, message: str) -> bool:
         return False
 
     # Vérification de l'identifiant de l'expéditeur
-    sender_id = getattr(settings, 'ZAVUDEV_SENDER_ID', '')
-
-    if not sender_id:
-        logger.error('Zavudev SMS backend requires ZAVUDEV_SENDER_ID.')
-        return False
-
     # Préparation de la requête
     payload = json.dumps({
         'to': phone_number,
@@ -53,11 +47,10 @@ def send_sms(phone_number: str, message: str) -> bool:
     request = Request(
         ZAVUDEV_MESSAGES_URL,
         data=payload,
-        headers={
-            'Authorization': f'Bearer {api_key}',
-            'Content-Type': 'application/json',
-            'Zavu-Sender': sender_id,
-        },
+       headers={
+    'Authorization': f'Bearer {api_key}',
+    'Content-Type': 'application/json',
+},
         method='POST',
     )
 
