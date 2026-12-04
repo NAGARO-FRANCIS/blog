@@ -2,7 +2,7 @@ services:
   - type: web
     name: ivoire-connect-staging
     runtime: python
-    plan: starter
+    plan: free
     autoDeployTrigger: 'off'
     buildCommand: bash build.sh
     preDeployCommand: python manage.py migrate --noinput
