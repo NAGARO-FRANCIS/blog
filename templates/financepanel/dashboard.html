@@ -3,186 +3,489 @@
 {% block title %}{{ filter_form.cleaned_data.period|default:"Finance" }} - Ivoire Finance{% endblock %}
 
 {% block content %}
-<header class="page-heading">
-    <div>
-        <h1>Vue financière</h1>
-        <p>Indicateurs issus des écritures Finance disponibles. Les parts des partenaires sont séparées des revenus de la plateforme.</p>
-    </div>
-</header>
+<div class="fin-page">
 
-{% if data_coverage_warning %}
-    <div class="notice" role="status">
-        Le grand livre n’est pas encore alimenté automatiquement par tous les parcours de paiement (SasPay, CinetPay, espèces et abonnements). Ces chiffres peuvent être incomplets et ne constituent pas une comptabilité exhaustive. Les dépenses n’ont pas de classification test/production.
-    </div>
-{% endif %}
-
-<section class="filter-panel" aria-label="Filtres financiers">
-    <form method="get" class="filter-grid">
-        {% for field in filter_form %}
-            <label for="{{ field.id_for_label }}">{{ field.label }}
-                {{ field }}
-                {% if field.errors %}<span class="field-errors">{{ field.errors|join:", " }}</span>{% endif %}
-            </label>
-        {% endfor %}
-        <button class="btn" type="submit">Appliquer</button>
-    </form>
-</section>
-
-{% if invalid_filters %}
-    <div class="notice" role="alert">Corrigez les filtres signalés avant d’afficher les résultats.</div>
-{% endif %}
-
-{% for unknown in unknown_environment_transactions %}
-    <div class="notice" role="alert">
-        Des transactions confirmées ont un environnement inconnu ({{ unknown.currency }} {{ unknown.gross|floatformat:2 }}). Elles sont exclues des agrégats Test et Production.
-    </div>
-{% endfor %}
-
-{% for summary in summaries %}
-    <section aria-labelledby="environment-{{ forloop.counter }}">
-        <div class="environment-heading">
-            <h2 id="environment-{{ forloop.counter }}">{{ summary.environment_label }} · {{ summary.currency }}</h2>
-            <span class="environment-pill">{{ summary.transaction_count }} transaction(s)</span>
-        </div>
-        <div class="summary-grid">
-            <article class="summary-card">
-                <span class="summary-label">Volume brut confirmé</span>
-                <strong class="summary-value">{{ summary.gross_transaction_volume|floatformat:2 }} {{ summary.currency }}</strong>
-                <span class="summary-meta">Transactions confirmées ou remboursées, sans compter deux fois une transaction.</span>
-            </article>
-            <article class="summary-card">
-                <span class="summary-label">Revenus acquis historiques</span>
-                <strong class="summary-value">{{ summary.acquired_revenue|floatformat:2 }} {{ summary.currency }}</strong>
-                <span class="summary-meta">Montant issu des écritures Revenu, avant corrections de remboursement.</span>
-            </article>
-            <article class="summary-card">
-                <span class="summary-label">Revenus encaissés historiques</span>
-                <strong class="summary-value">{{ summary.collected_revenue|floatformat:2 }} {{ summary.currency }}</strong>
-                <span class="summary-meta">Montant historique avant corrections; distinct du volume brut des paiements.</span>
-            </article>
-            <article class="summary-card">
-                <span class="summary-label">Commissions enregistrées</span>
-                <strong class="summary-value">{{ summary.platform_commissions|floatformat:2 }} {{ summary.currency }}</strong>
-                <span class="summary-meta">Montant avant corrections de remboursement; taux historiques conservés.</span>
-            </article>
-            <article class="summary-card">
-                <span class="summary-label">Part partenaire initialement enregistrée</span>
-                <strong class="summary-value">{{ summary.partner_share|floatformat:2 }} {{ summary.currency }}</strong>
-                <span class="summary-meta">Distinct des revenus Ivoire Connect; corrections affichées séparément.</span>
-            </article>
-            <article class="summary-card">
-                <span class="summary-label">Remboursements comptabilisés</span>
-                <strong class="summary-value">{{ summary.accounted_refunds|floatformat:2 }} {{ summary.currency }}</strong>
-                <span class="summary-meta">Écritures de remboursement vérifiées uniquement.</span>
-            </article>
-            <article class="summary-card">
-                <span class="summary-label">Remboursements en attente</span>
-                <strong class="summary-value">{{ summary.pending_refunds|floatformat:2 }} {{ summary.currency }}</strong>
-                <span class="summary-meta">Solde actuel réservé; jamais compté comme remboursement réussi.</span>
-            </article>
-            <article class="summary-card">
-                <span class="summary-label">Correction plateforme par remboursements</span>
-                <strong class="summary-value">{{ summary.platform_refunds|floatformat:2 }} {{ summary.currency }}</strong>
-                <span class="summary-meta">Réductions comptabilisées sur la part plateforme.</span>
-            </article>
-            <article class="summary-card">
-                <span class="summary-label">Correction partenaires par remboursements</span>
-                <strong class="summary-value">{{ summary.partner_refunds|floatformat:2 }} {{ summary.currency }}</strong>
-                <span class="summary-meta">Réductions comptabilisées sur la part partenaire.</span>
-            </article>
-            <article class="summary-card">
-                <span class="summary-label">Bénéfice</span>
-                <strong class="summary-value">Non calculé</strong>
-                <span class="summary-meta">Les flux de revenus et dépenses ne permettent pas encore un résultat fiable.</span>
-            </article>
-            <article class="summary-card">
-                <span class="summary-label">Trésorerie réelle</span>
-                <strong class="summary-value">Non calculable</strong>
-                <span class="summary-meta">Aucun solde bancaire ni rapprochement disponible.</span>
-            </article>
-        </div>
-
-        <div class="panel">
-            <h2>Évolution mensuelle du volume et de sa répartition</h2>
-            <p class="panel-intro">Répartition selon les parts enregistrées sur la transaction, par mois et devise.</p>
-            {% for row in summary.monthly_transactions %}
-                <div class="chart-row">
-                    <span class="chart-month">{{ row.month|date:"M Y" }}</span>
-                    <div class="bar-track" role="img" aria-label="Volume brut {{ row.gross|floatformat:2 }} {{ summary.currency }}">
-                        <span class="bar-platform" style="width: {{ row.platform_percent }}%"></span>
-                        <span class="bar-partner" style="width: {{ row.partner_percent }}%"></span>
-                    </div>
-                    <span class="chart-value">{{ row.gross|floatformat:2 }} {{ summary.currency }}</span>
-                </div>
-            {% empty %}
-                <p class="muted">Aucune donnée mensuelle pour cette période.</p>
-            {% endfor %}
-            <div class="legend"><span>Part plateforme enregistrée</span><span class="partner-key">Part partenaire</span></div>
-        </div>
-
-        <div class="panel">
-            <h2>Répartition des commissions enregistrées</h2>
-            <p class="panel-intro">Montants historiques par source, avant corrections de remboursement. Les taux historiques restent inchangés.</p>
-            <div class="breakdown-list">
-                {% for item in summary.commission_breakdown %}
-                    <div class="breakdown-item">
-                        <span>{{ item.label }}</span>
-                        <div class="breakdown-bar" role="img" aria-label="{{ item.percent }}%">
-                            <span style="width: {{ item.percent }}%"></span>
-                        </div>
-                        <strong>{{ item.amount|floatformat:2 }} {{ summary.currency }}</strong>
-                    </div>
-                {% empty %}
-                    <p class="muted">Aucune commission enregistrée pour cette période.</p>
-                {% endfor %}
+    <!-- ══════════ EN-TÊTE ══════════ -->
+    <header class="page-heading">
+        <div class="page-heading__stripe" aria-hidden="true"></div>
+        <div class="page-heading__body">
+            <span class="page-heading__icon" aria-hidden="true">💰</span>
+            <div>
+                <h1>Vue financière</h1>
+                <p>Indicateurs issus des écritures Finance disponibles. Les parts des partenaires sont séparées des revenus de la plateforme.</p>
             </div>
         </div>
-    </section>
-{% empty %}
-    {% if not invalid_filters %}
-        <div class="panel"><p class="muted">Aucune écriture financière disponible pour cette période, cet environnement et cette devise.</p></div>
+    </header>
+
+    <!-- ══════════ AVERTISSEMENTS ══════════ -->
+    {% if data_coverage_warning %}
+        <div class="notice" role="status">
+            Le grand livre n’est pas encore alimenté automatiquement par tous les parcours de paiement (SasPay, CinetPay, espèces et abonnements). Ces chiffres peuvent être incomplets et ne constituent pas une comptabilité exhaustive. Les dépenses n’ont pas de classification test/production.
+        </div>
     {% endif %}
-{% endfor %}
 
-<section class="panel">
-    <h2>Dépenses validées</h2>
-    <p class="panel-intro">Totaux par devise, sans ventilation test/production car le modèle Dépense ne contient pas cette information.</p>
-    <div class="table-wrap">
-        <table>
-            <thead><tr><th>Devise</th><th>Montant validé</th></tr></thead>
-            <tbody>
-                {% for expense in unclassified_expenses %}
-                    <tr><td>{{ expense.currency }}</td><td>{{ expense.amount|floatformat:2 }} {{ expense.currency }}</td></tr>
+    <!-- ══════════ FILTRES ══════════ -->
+    <section class="filter-panel" aria-label="Filtres financiers">
+        <form method="get" class="filter-grid">
+            {% for field in filter_form %}
+                <label for="{{ field.id_for_label }}">{{ field.label }}
+                    {{ field }}
+                    {% if field.errors %}<span class="field-errors">{{ field.errors|join:", " }}</span>{% endif %}
+                </label>
+            {% endfor %}
+            <button class="btn" type="submit">Appliquer</button>
+        </form>
+    </section>
+
+    {% if invalid_filters %}
+        <div class="notice notice--error" role="alert">Corrigez les filtres signalés avant d’afficher les résultats.</div>
+    {% endif %}
+
+    {% for unknown in unknown_environment_transactions %}
+        <div class="notice notice--error" role="alert">
+            Des transactions confirmées ont un environnement inconnu ({{ unknown.currency }} {{ unknown.gross|floatformat:2 }}). Elles sont exclues des agrégats Test et Production.
+        </div>
+    {% endfor %}
+
+    <!-- ══════════ RÉSUMÉ PAR ENVIRONNEMENT ET DEVISE ══════════ -->
+    {% for summary in summaries %}
+        <section class="environment" aria-labelledby="environment-{{ forloop.counter }}">
+            <div class="environment-heading">
+                <h2 id="environment-{{ forloop.counter }}">{{ summary.environment_label }} · {{ summary.currency }}</h2>
+                <span class="environment-pill">{{ summary.transaction_count }} transaction(s)</span>
+            </div>
+
+            <div class="summary-grid">
+                <article class="summary-card">
+                    <span class="summary-label">Volume brut confirmé</span>
+                    <strong class="summary-value">{{ summary.gross_transaction_volume|floatformat:2 }} {{ summary.currency }}</strong>
+                    <span class="summary-meta">Transactions confirmées ou remboursées, sans compter deux fois une transaction.</span>
+                </article>
+                <article class="summary-card">
+                    <span class="summary-label">Revenus acquis historiques</span>
+                    <strong class="summary-value">{{ summary.acquired_revenue|floatformat:2 }} {{ summary.currency }}</strong>
+                    <span class="summary-meta">Montant issu des écritures Revenu, avant corrections de remboursement.</span>
+                </article>
+                <article class="summary-card">
+                    <span class="summary-label">Revenus encaissés historiques</span>
+                    <strong class="summary-value">{{ summary.collected_revenue|floatformat:2 }} {{ summary.currency }}</strong>
+                    <span class="summary-meta">Montant historique avant corrections; distinct du volume brut des paiements.</span>
+                </article>
+                <article class="summary-card">
+                    <span class="summary-label">Commissions enregistrées</span>
+                    <strong class="summary-value">{{ summary.platform_commissions|floatformat:2 }} {{ summary.currency }}</strong>
+                    <span class="summary-meta">Montant avant corrections de remboursement; taux historiques conservés.</span>
+                </article>
+                <article class="summary-card">
+                    <span class="summary-label">Part partenaire initialement enregistrée</span>
+                    <strong class="summary-value">{{ summary.partner_share|floatformat:2 }} {{ summary.currency }}</strong>
+                    <span class="summary-meta">Distinct des revenus Ivoire Connect; corrections affichées séparément.</span>
+                </article>
+                <article class="summary-card">
+                    <span class="summary-label">Remboursements comptabilisés</span>
+                    <strong class="summary-value">{{ summary.accounted_refunds|floatformat:2 }} {{ summary.currency }}</strong>
+                    <span class="summary-meta">Écritures de remboursement vérifiées uniquement.</span>
+                </article>
+                <article class="summary-card">
+                    <span class="summary-label">Remboursements en attente</span>
+                    <strong class="summary-value">{{ summary.pending_refunds|floatformat:2 }} {{ summary.currency }}</strong>
+                    <span class="summary-meta">Solde actuel réservé; jamais compté comme remboursement réussi.</span>
+                </article>
+                <article class="summary-card">
+                    <span class="summary-label">Correction plateforme par remboursements</span>
+                    <strong class="summary-value">{{ summary.platform_refunds|floatformat:2 }} {{ summary.currency }}</strong>
+                    <span class="summary-meta">Réductions comptabilisées sur la part plateforme.</span>
+                </article>
+                <article class="summary-card">
+                    <span class="summary-label">Correction partenaires par remboursements</span>
+                    <strong class="summary-value">{{ summary.partner_refunds|floatformat:2 }} {{ summary.currency }}</strong>
+                    <span class="summary-meta">Réductions comptabilisées sur la part partenaire.</span>
+                </article>
+                <article class="summary-card summary-card--unavailable">
+                    <span class="summary-label">Bénéfice</span>
+                    <strong class="summary-value">Non calculé</strong>
+                    <span class="summary-meta">Les flux de revenus et dépenses ne permettent pas encore un résultat fiable.</span>
+                </article>
+                <article class="summary-card summary-card--unavailable">
+                    <span class="summary-label">Trésorerie réelle</span>
+                    <strong class="summary-value">Non calculable</strong>
+                    <span class="summary-meta">Aucun solde bancaire ni rapprochement disponible.</span>
+                </article>
+            </div>
+
+            <!-- Évolution mensuelle -->
+            <div class="panel">
+                <h2>Évolution mensuelle du volume et de sa répartition</h2>
+                <p class="panel-intro">Répartition selon les parts enregistrées sur la transaction, par mois et devise.</p>
+                {% for row in summary.monthly_transactions %}
+                    <div class="chart-row">
+                        <span class="chart-month">{{ row.month|date:"M Y" }}</span>
+                        <div class="bar-track" role="img" aria-label="Volume brut {{ row.gross|floatformat:2 }} {{ summary.currency }}">
+                            <span class="bar-platform" style="width: {{ row.platform_percent }}%"></span>
+                            <span class="bar-partner" style="width: {{ row.partner_percent }}%"></span>
+                        </div>
+                        <span class="chart-value">{{ row.gross|floatformat:2 }} {{ summary.currency }}</span>
+                    </div>
                 {% empty %}
-                    <tr><td colspan="2" class="empty-row">Aucune dépense validée sur la période.</td></tr>
+                    <p class="muted">Aucune donnée mensuelle pour cette période.</p>
                 {% endfor %}
-            </tbody>
-        </table>
-    </div>
-</section>
+                <div class="legend"><span class="platform-key">Part plateforme enregistrée</span><span class="partner-key">Part partenaire</span></div>
+            </div>
 
-<section class="panel">
-    <h2>Dernières transactions</h2>
-    <p class="panel-intro">Références et valeurs comptables uniquement; aucune donnée personnelle client n’est affichée.</p>
-    <div class="table-wrap">
-        <table>
-            <thead><tr><th>Référence</th><th>Source</th><th>Montant brut</th><th>Devise</th><th>Statut</th><th>Environnement</th><th>Créée le</th></tr></thead>
-            <tbody>
-                {% for transaction in latest_transactions %}
+            <!-- Répartition des commissions -->
+            <div class="panel">
+                <h2>Répartition des commissions enregistrées</h2>
+                <p class="panel-intro">Montants historiques par source, avant corrections de remboursement. Les taux historiques restent inchangés.</p>
+                <div class="breakdown-list">
+                    {% for item in summary.commission_breakdown %}
+                        <div class="breakdown-item">
+                            <span>{{ item.label }}</span>
+                            <div class="breakdown-bar" role="img" aria-label="{{ item.percent }}%">
+                                <span style="width: {{ item.percent }}%"></span>
+                            </div>
+                            <strong>{{ item.amount|floatformat:2 }} {{ summary.currency }}</strong>
+                        </div>
+                    {% empty %}
+                        <p class="muted">Aucune commission enregistrée pour cette période.</p>
+                    {% endfor %}
+                </div>
+            </div>
+        </section>
+    {% empty %}
+        {% if not invalid_filters %}
+            <div class="panel"><p class="muted">Aucune écriture financière disponible pour cette période, cet environnement et cette devise.</p></div>
+        {% endif %}
+    {% endfor %}
+
+    <!-- ══════════ DÉPENSES ══════════ -->
+    <section class="panel">
+        <h2>Dépenses validées</h2>
+        <p class="panel-intro">Totaux par devise, sans ventilation test/production car le modèle Dépense ne contient pas cette information.</p>
+        <div class="table-wrap">
+            <table>
+                <caption class="fin-sr-only">Dépenses validées par devise</caption>
+                <thead><tr><th scope="col">Devise</th><th scope="col">Montant validé</th></tr></thead>
+                <tbody>
+                    {% for expense in unclassified_expenses %}
+                        <tr><td>{{ expense.currency }}</td><td class="amount">{{ expense.amount|floatformat:2 }} {{ expense.currency }}</td></tr>
+                    {% empty %}
+                        <tr><td colspan="2" class="empty-row">Aucune dépense validée sur la période.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ══════════ DERNIÈRES TRANSACTIONS ══════════ -->
+    <section class="panel">
+        <h2>Dernières transactions</h2>
+        <p class="panel-intro">Références et valeurs comptables uniquement; aucune donnée personnelle client n’est affichée.</p>
+        <div class="table-wrap">
+            <table>
+                <caption class="fin-sr-only">Dernières transactions</caption>
+                <thead>
                     <tr>
-                        <td>{{ transaction.reference }}</td>
-                        <td>{{ transaction.get_source_display }}</td>
-                        <td>{{ transaction.gross_amount|floatformat:2 }}</td>
-                        <td>{{ transaction.currency }}</td>
-                        <td>{{ transaction.get_status_display }}</td>
-                        <td>{% if transaction.environment == 'test' or transaction.environment == 'live' %}{{ transaction.get_environment_display }}{% else %}Inconnu{% endif %}</td>
-                        <td>{{ transaction.created_at|date:"d/m/Y H:i" }}</td>
+                        <th scope="col">Référence</th>
+                        <th scope="col">Source</th>
+                        <th scope="col">Montant brut</th>
+                        <th scope="col">Devise</th>
+                        <th scope="col">Statut</th>
+                        <th scope="col">Environnement</th>
+                        <th scope="col">Créée le</th>
                     </tr>
-                {% empty %}
-                    <tr><td colspan="7" class="empty-row">Aucune transaction trouvée.</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-</section>
+                </thead>
+                <tbody>
+                    {% for transaction in latest_transactions %}
+                        <tr>
+                            <td class="reference">{{ transaction.reference }}</td>
+                            <td>{{ transaction.get_source_display }}</td>
+                            <td class="amount">{{ transaction.gross_amount|floatformat:2 }}</td>
+                            <td>{{ transaction.currency }}</td>
+                            <td>{{ transaction.get_status_display }}</td>
+                            <td>{% if transaction.environment == 'test' or transaction.environment == 'live' %}{{ transaction.get_environment_display }}{% else %}Inconnu{% endif %}</td>
+                            <td>{{ transaction.created_at|date:"d/m/Y H:i" }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="7" class="empty-row">Aucune transaction trouvée.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+<style>
+    /* ══════════════════════════════════════════════
+       Vue financière — Ivoire Finance
+       Palette Côte d'Ivoire : orange · blanc · vert
+       Plan : 1 Base · 2 En-tête · 3 Avis · 4 Filtres · 5 Indicateurs · 6 Graphiques · 7 Tableaux · 8 Responsive
+       Tout est limité à .fin-page pour ne pas modifier le gabarit financepanel/base.html.
+    ══════════════════════════════════════════════ */
+
+    /* ── 1. Base ── */
+    .fin-page {
+        --ci-orange: #F77F00;
+        --ci-orange-hover: #FF9122;
+        --ci-orange-soft: #FFF1E0;
+        --ci-orange-text: #8A4300;
+        --ci-green: #009E60;
+        --ci-green-deep: #0B5D3B;
+        --ci-green-soft: #E6F4EC;
+        --ci-ink: #10231A;
+        --ci-muted: #5B6B62;
+        --ci-line: #DCE5DF;
+        --ci-white: #FFFFFF;
+        --ci-danger: #B3261E;
+        --ci-danger-soft: #FDF1F1;
+
+        color: var(--ci-ink);
+        font: 400 15px/1.5 'Figtree', system-ui, sans-serif;
+    }
+
+    .fin-page *, .fin-page *::before, .fin-page *::after { box-sizing: border-box; }
+    .fin-page :where(h1, h2, p) { margin: 0; }
+    .fin-page :focus-visible { outline: 3px solid var(--ci-orange); outline-offset: 2px; }
+
+    .fin-sr-only {
+        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+        overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+    }
+
+    .fin-page .muted { color: var(--ci-muted); }
+
+    /* ── 2. En-tête ── */
+    .fin-page .page-heading {
+        margin: 0 0 1.25rem;
+        overflow: hidden;
+        border-radius: 18px;
+        background: var(--ci-green-deep);
+        color: var(--ci-white);
+    }
+
+    .page-heading__stripe {
+        height: 8px;
+        background: linear-gradient(90deg,
+            var(--ci-orange) 0 33.33%,
+            #E9EFEB 33.33% 66.66%,
+            var(--ci-green) 66.66% 100%);
+    }
+
+    .page-heading__body { display: flex; align-items: center; gap: 16px; padding: 1.4rem 1.6rem 1.5rem; }
+
+    .page-heading__icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        background: var(--ci-orange);
+        font-size: 1.5rem;
+    }
+
+    .fin-page .page-heading h1 {
+        font: 700 clamp(1.5rem, 3.5vw, 2rem)/1.2 'Bricolage Grotesque', 'Figtree', sans-serif;
+        letter-spacing: -.01em;
+        color: var(--ci-white);
+    }
+
+    .fin-page .page-heading p { margin-top: 4px; color: rgba(255,255,255,.85); max-width: 70ch; }
+
+    /* ── 3. Avis ── */
+    .fin-page .notice {
+        margin: 0 0 1rem;
+        padding: 0.85rem 1.1rem;
+        border: 1px solid #F6D9B0;
+        border-left: 4px solid var(--ci-orange);
+        border-radius: 12px;
+        background: var(--ci-orange-soft);
+        color: #6F3A00;
+    }
+
+    .fin-page .notice--error { border-color: #F0CACA; border-left-color: var(--ci-danger); background: var(--ci-danger-soft); color: #8F1D17; }
+
+    /* ── 4. Filtres ── */
+    .fin-page .filter-panel {
+        margin: 0 0 1.5rem;
+        padding: 1.1rem 1.25rem;
+        border: 1px solid var(--ci-line);
+        border-radius: 16px;
+        background: var(--ci-white);
+    }
+
+    .fin-page .filter-grid { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+
+    .fin-page .filter-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
+
+    .fin-page .filter-grid input,
+    .fin-page .filter-grid select {
+        min-height: 44px;
+        padding: 0.5rem 0.8rem;
+        border: 1.5px solid #CBD6CE;
+        border-radius: 10px;
+        background: var(--ci-white);
+        color: var(--ci-ink);
+        font: inherit;
+        font-weight: 400;
+    }
+
+    .fin-page .filter-grid input:focus,
+    .fin-page .filter-grid select:focus {
+        outline: none;
+        border-color: var(--ci-green);
+        box-shadow: 0 0 0 3px rgba(0, 158, 96, 0.2);
+    }
+
+    .fin-page .field-errors { color: var(--ci-danger); font-size: 14px; font-weight: 400; }
+
+    .fin-page .btn {
+        min-height: 44px;
+        padding: 0.5rem 1.4rem;
+        border: 0;
+        border-radius: 12px;
+        background: var(--ci-orange);
+        color: var(--ci-ink);
+        font: 600 15px 'Figtree', sans-serif;
+        cursor: pointer;
+        transition: background-color .15s ease;
+    }
+    .fin-page .btn:hover { background: var(--ci-orange-hover); }
+
+    /* ── 5. Indicateurs ── */
+    .fin-page .environment { margin-bottom: 1.5rem; }
+
+    .fin-page .environment-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 1rem; }
+
+    .fin-page .environment-heading h2 {
+        font: 700 1.4rem/1.25 'Bricolage Grotesque', 'Figtree', sans-serif;
+        color: var(--ci-green-deep);
+    }
+
+    .fin-page .environment-pill {
+        padding: 3px 12px;
+        border: 1px solid #BFE0CE;
+        border-radius: 999px;
+        background: var(--ci-green-soft);
+        color: var(--ci-green-deep);
+        font-size: 14px;
+        font-weight: 600;
+    }
+
+    .fin-page .summary-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 1rem;
+        margin-bottom: 1.25rem;
+    }
+
+    .fin-page .summary-card {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 1.1rem 1.25rem;
+        border: 1px solid var(--ci-line);
+        border-radius: 16px;
+        background: var(--ci-white);
+    }
+
+    .fin-page .summary-label { color: var(--ci-muted); font-size: 14px; font-weight: 600; }
+
+    .fin-page .summary-value {
+        font: 700 1.4rem/1.2 'Bricolage Grotesque', 'Figtree', sans-serif;
+        color: var(--ci-ink);
+        overflow-wrap: anywhere;
+    }
+
+    .fin-page .summary-meta { color: var(--ci-muted); font-size: 14px; line-height: 1.45; }
+
+    /* Indicateurs volontairement non calculés */
+    .fin-page .summary-card--unavailable { border-style: dashed; border-color: #BFD0C5; background: #FAFCFB; }
+    .fin-page .summary-card--unavailable .summary-value { color: var(--ci-muted); font-size: 1.15rem; }
+
+    /* ── 6. Graphiques ── */
+    .fin-page .panel {
+        margin: 0 0 1.25rem;
+        padding: 1.4rem 1.5rem;
+        border: 1px solid var(--ci-line);
+        border-radius: 16px;
+        background: var(--ci-white);
+    }
+
+    .fin-page .panel h2 {
+        margin-bottom: 4px;
+        padding-left: 12px;
+        border-left: 4px solid var(--ci-orange);
+        font: 700 1.2rem/1.3 'Bricolage Grotesque', 'Figtree', sans-serif;
+        color: var(--ci-green-deep);
+    }
+
+    .fin-page .panel-intro { margin: 0 0 1rem 16px; color: var(--ci-muted); }
+
+    .fin-page .chart-row { display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 6px 0; }
+    .fin-page .chart-month { color: var(--ci-muted); font-weight: 600; }
+    .fin-page .chart-value { font-weight: 600; white-space: nowrap; text-align: right; }
+
+    .fin-page .bar-track { display: flex; height: 14px; overflow: hidden; border-radius: 999px; background: #EEF3EF; }
+    .fin-page .bar-platform { display: block; height: 100%; background: var(--ci-green); }
+    .fin-page .bar-partner { display: block; height: 100%; background: var(--ci-orange); }
+
+    .fin-page .legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid var(--ci-line); font-size: 14px; }
+    .fin-page .legend span::before {
+        content: '';
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        margin-right: 7px;
+        border-radius: 4px;
+        background: var(--ci-green);
+        vertical-align: -1px;
+    }
+    .fin-page .legend .partner-key::before { background: var(--ci-orange); }
+
+    .fin-page .breakdown-list { display: grid; gap: 10px; }
+    .fin-page .breakdown-item { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) auto; align-items: center; gap: 12px; }
+    .fin-page .breakdown-bar { height: 12px; overflow: hidden; border-radius: 999px; background: #EEF3EF; }
+    .fin-page .breakdown-bar span { display: block; height: 100%; background: var(--ci-green); }
+    .fin-page .breakdown-item strong { white-space: nowrap; }
+
+    /* ── 7. Tableaux ── */
+    .fin-page .table-wrap { overflow-x: auto; margin: 0 -1.5rem -1.4rem; }
+
+    .fin-page table { width: 100%; min-width: 640px; border-collapse: collapse; }
+
+    .fin-page th,
+    .fin-page td { padding: 0.8rem 1.25rem; border-top: 1px solid #EEF3EF; text-align: left; vertical-align: middle; }
+
+    .fin-page th {
+        background: #F0F7F3;
+        color: var(--ci-green-deep);
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: .03em;
+        white-space: nowrap;
+    }
+
+    .fin-page tbody tr:hover { background: #FAFCFB; }
+    .fin-page .amount { font-weight: 600; white-space: nowrap; }
+    .fin-page .reference { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
+    .fin-page .empty-row { padding: 2rem 1rem; color: var(--ci-muted); text-align: center; }
+
+    /* ── 8. Responsive ── */
+    @media (max-width: 720px) {
+        .page-heading__body { padding: 1.1rem 1.1rem 1.25rem; gap: 12px; }
+        .fin-page .panel { padding: 1.1rem; }
+        .fin-page .table-wrap { margin: 0 -1.1rem -1.1rem; }
+        .fin-page .filter-grid { flex-direction: column; align-items: stretch; }
+        .fin-page .btn { width: 100%; }
+        .fin-page .chart-row { grid-template-columns: 1fr auto; row-gap: 4px; }
+        .fin-page .chart-row .bar-track { grid-column: 1 / -1; order: 3; }
+        .fin-page .breakdown-item { grid-template-columns: 1fr auto; row-gap: 4px; }
+        .fin-page .breakdown-item .breakdown-bar { grid-column: 1 / -1; order: 3; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .fin-page * { transition: none !important; }
+    }
+</style>
 {% endblock %}
