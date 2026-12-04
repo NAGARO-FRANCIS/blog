@@ -5,7 +5,7 @@ services:
     plan: free
     autoDeployTrigger: 'off'
     buildCommand: bash build.sh
-    startCommand: python manage.py migrate --noinput && gunicorn ivoire.wsgi:application --bind 0.0.0.0:$PORT
+    startCommand: python manage.py migrate --noinput && python manage.py bootstrap_admin && gunicorn ivoire.wsgi:application --bind 0.0.0.0:$PORT
     healthCheckPath: /
 
     envVars:
