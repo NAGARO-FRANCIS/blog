@@ -8,10 +8,7 @@ services:
     preDeployCommand: python manage.py migrate --noinput
     startCommand: gunicorn ivoire.wsgi:application --bind 0.0.0.0:$PORT
     healthCheckPath: /
-    disk:
-      name: ivoire-connect-staging-media
-      mountPath: /var/data
-      sizeGB: 1
+    
     envVars:
       - key: PYTHON_VERSION
         value: 3.14.4
