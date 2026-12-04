@@ -1,4 +1,3 @@
-
 import json
 import logging
 from urllib.error import HTTPError, URLError
@@ -37,11 +36,18 @@ def send_sms(phone_number: str, message: str) -> bool:
         logger.error('Zavudev SMS backend requires ZAVUDEV_API_KEY.')
         return False
 
+    # Vérification de l'identifiant de l'expéditeur
+    sender_id = getattr(settings, 'ZAVUDEV_SENDER_ID', '')
+
+    if not sender_id:
+        logger.error('Zavudev SMS backend requires ZAVUDEV_SENDER_ID.')
+        return False
+
     # Préparation de la requête
     payload = json.dumps({
         'to': phone_number,
         'text': message,
-        'channel': 'sms',
+        'channel': 'sms_oneway',
     }).encode('utf-8')
 
     request = Request(
@@ -50,6 +56,7 @@ def send_sms(phone_number: str, message: str) -> bool:
         headers={
             'Authorization': f'Bearer {api_key}',
             'Content-Type': 'application/json',
+            'Zavu-Sender': sender_id,
         },
         method='POST',
     )

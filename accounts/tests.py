@@ -231,6 +231,10 @@ class PublicLanguageSelectionTests(TestCase):
 
 
 class AccountActivationTests(TestCase):
+    def setUp(self):
+        super().setUp()
+        # Isoler les compteurs anti-abus entre les tests.
+        cache.clear()
     @override_settings(
         DEBUG=True,
         EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
@@ -989,30 +993,76 @@ class AccountActivationTests(TestCase):
         DEBUG=False,
         SMS_BACKEND='zavudev',
         ZAVUDEV_API_KEY='test-api-key',
+        ZAVUDEV_SENDER_ID='test-sender-id',
     )
     @mock.patch('accounts.sms.urlopen')
     def test_zavudev_sms_uses_server_credentials_and_documented_payload(self, urlopen_mock):
         response = mock.MagicMock()
-        response.__enter__.return_value.read.return_value = b'{"message":{"id":"msg_123"}}'
+        response.__enter__.return_value.read.return_value = (
+            b'{"message":{"id":"msg_123"}}'
+        )
         urlopen_mock.return_value = response
 
         self.assertTrue(send_sms('+22501020304', 'Votre code : 123456'))
 
         request = urlopen_mock.call_args.args[0]
-        self.assertEqual(request.full_url, 'https://api.zavu.dev/v1/messages')
-        headers = {name.lower(): value for name, value in request.header_items()}
-        self.assertEqual(headers['authorization'], 'Bearer test-api-key')
-        self.assertEqual(headers['content-type'], 'application/json')
-        self.assertEqual(json.loads(request.data), {
-            'to': '+22501020304',
-            'text': 'Votre code : 123456',
-            'channel': 'sms',
-        })
 
-    @override_settings(DEBUG=False, SMS_BACKEND='zavudev', ZAVUDEV_API_KEY='')
+        self.assertEqual(
+            request.full_url,
+            'https://api.zavu.dev/v1/messages',
+        )
+
+        headers = {
+            name.lower(): value
+            for name, value in request.header_items()
+        }
+
+        self.assertEqual(
+            headers['authorization'],
+            'Bearer test-api-key',
+        )
+        self.assertEqual(
+            headers['content-type'],
+            'application/json',
+        )
+        self.assertEqual(
+            headers['zavu-sender'],
+            'test-sender-id',
+        )
+
+        self.assertEqual(
+            json.loads(request.data),
+            {
+                'to': '+22501020304',
+                'text': 'Votre code : 123456',
+                'channel': 'sms_oneway',
+            },
+        )
+
+    @override_settings(
+        DEBUG=False,
+        SMS_BACKEND='zavudev',
+        ZAVUDEV_API_KEY='',
+        ZAVUDEV_SENDER_ID='test-sender-id',
+    )
     @mock.patch('accounts.sms.urlopen')
     def test_zavudev_sms_fails_without_api_key(self, urlopen_mock):
-        self.assertFalse(send_sms('+22501020304', 'Code de test'))
+        self.assertFalse(
+            send_sms('+22501020304', 'Code de test')
+        )
+        urlopen_mock.assert_not_called()
+
+    @override_settings(
+        DEBUG=False,
+        SMS_BACKEND='zavudev',
+        ZAVUDEV_API_KEY='test-api-key',
+        ZAVUDEV_SENDER_ID='',
+    )
+    @mock.patch('accounts.sms.urlopen')
+    def test_zavudev_sms_fails_without_sender_id(self, urlopen_mock):
+        self.assertFalse(
+            send_sms('+22501020304', 'Code de test')
+        )
         urlopen_mock.assert_not_called()
 
     @mock.patch('accounts.views.send_sms', return_value=True)
@@ -1258,7 +1308,7 @@ class DocumentUploadSecurityTests(TestCase):
                         'document_type': document_type,
                         'document_file': self.make_image_upload(
                             f'{document_type}.jpg',
-                                color=(20 + index * 50, 80, 140),
+                            color=(20 + index * 50, 80, 140),
                         ),
                     },
                 )
@@ -1482,7 +1532,7 @@ class DocumentUploadSecurityTests(TestCase):
         profile.account_type = 'hotel'
         profile.verification_status = 'verified'
         profile.verified = True
-        profile.save(update_fields=['account_type', 'verification_status', 'verified'])
+        profile.save(update_fields=['account_type', 'verified', 'verification_status'])
         ProfessionalProfile.objects.create(
             profile=profile,
             establishment_type='hotel',
