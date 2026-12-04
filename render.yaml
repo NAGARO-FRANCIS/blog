@@ -33,6 +33,10 @@ services:
         sync: false
       - key: CSRF_TRUSTED_ORIGINS
         sync: false
+      - key: SMS_BACKEND
+        sync: false
+      - key: ZAVUDEV_API_KEY
+        sync: false
       - key: R2_STORAGE_ENABLED
         value: "False"
       - key: CINETPAY_ENABLED

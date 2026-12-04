@@ -137,6 +137,9 @@ ACCOUNT_RATE_LIMITS = {
     'signup': (5, 60 * 60),
 }
 
+SMS_BACKEND = os.getenv('SMS_BACKEND', 'console').strip().lower()
+ZAVUDEV_API_KEY = os.getenv('ZAVUDEV_API_KEY', '').strip()
+
 # Application definition
 
 INSTALLED_APPS = [

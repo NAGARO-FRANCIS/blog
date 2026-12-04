@@ -14,6 +14,9 @@ Renseigner dans Render les variables demandées par le Blueprint :
 - `ALLOWED_HOSTS` : nom d’hôte exact du service Render.
 - `CSRF_TRUSTED_ORIGINS` : origine HTTPS exacte, par exemple
   `https://<nom-du-service>.onrender.com`.
+- Pour l’envoi de SMS, définir `SMS_BACKEND=zavudev` et enregistrer
+  `ZAVUDEV_API_KEY` comme secret du service. Sans ces variables, le backend
+  console ne délivre aucun SMS.
 
 Le Blueprint désactive CinetPay et SasPay. Ne pas ajouter de clés live au service
 de test. Les inscriptions restent publiques; ne donner ni `is_staff` ni une
@@ -43,6 +46,15 @@ d’identité sont servis uniquement par les vues Django autorisées.
 
 En local, le stockage reste le système de fichiers du projet. Aucun transfert
 automatique vers R2 n’est effectué.
+
+## Vérification par SMS
+
+En local, `SMS_BACKEND=console` est le comportement par défaut : le code est
+simulé et visible dans le terminal Django ou dans l’encart de développement;
+aucun SMS n’est envoyé. Pour recevoir un vrai SMS, définir dans `.env.local`
+`SMS_BACKEND=zavudev` et `ZAVUDEV_API_KEY=<clé>` puis redémarrer Django. Ne
+commettre ni partager cette clé. Le service confirme l’acceptation de l’envoi,
+mais la livraison finale dépend ensuite de l’opérateur téléphonique.
 
 ## Création des accès administratifs
 
