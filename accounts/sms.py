@@ -2,7 +2,7 @@ import json
 import logging
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-
+import re
 from django.conf import settings
 
 
@@ -10,6 +10,27 @@ logger = logging.getLogger(__name__)
 
 ZAVUDEV_MESSAGES_URL = 'https://api.zavu.dev/v1/messages'
 
+def normalize_phone_number(phone_number: str) -> str:
+    """
+    Convertit un numéro ivoirien local en format international E.164.
+    Ne modifie jamais le numéro enregistré en base de données.
+    """
+    if not phone_number:
+        raise ValueError("Numéro de téléphone vide.")
+
+    phone = re.sub(r'[\s().-]', '', str(phone_number))
+
+    if phone.startswith('00'):
+        phone = '+' + phone[2:]
+    elif phone.startswith('225'):
+        phone = '+' + phone
+    elif len(phone) == 10 and phone.isdigit():
+        phone = '+225' + phone
+
+    if not re.fullmatch(r'\+[1-9]\d{7,14}', phone):
+        raise ValueError("Format de numéro de téléphone invalide.")
+
+    return phone
 
 def send_sms(phone_number: str, message: str) -> bool:
 
@@ -35,6 +56,13 @@ def send_sms(phone_number: str, message: str) -> bool:
     if not api_key:
         logger.error('Zavudev SMS backend requires ZAVUDEV_API_KEY.')
         return False
+
+    try:
+        phone_number = normalize_phone_number(phone_number)
+    except ValueError as exc:
+        logger.error('Invalid SMS recipient: %s', exc)
+        return False
+
 
     # Vérification de l'identifiant de l'expéditeur
     # Préparation de la requête

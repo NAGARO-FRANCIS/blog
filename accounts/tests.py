@@ -32,6 +32,7 @@ from .models import (
 )
 from .notification_service import notify_user
 from .views import get_file_hash, send_sms
+from .sms import normalize_phone_number
 from logement.models import Etablissement
 
 
@@ -984,6 +985,32 @@ class AccountActivationTests(TestCase):
         self.assertTrue(profile.email_verified)
         self.assertTrue(profile.phone_verified)
         self.assertEqual(int(self.client.session['_auth_user_id']), user.pk)
+
+    @override_settings(DEBUG=False, SMS_BACKEND='console')
+    def test_console_sms_cannot_verify_a_phone_in_production(self):
+        self.assertFalse(send_sms('+22501020304', 'Code de test'))
+
+    def test_normalize_ivoirian_local_phone_number(self):
+        self.assertEqual(
+            normalize_phone_number('0103280809'),
+            '+2250103280809',
+        )
+
+    def test_normalize_phone_number_with_spaces(self):
+        self.assertEqual(
+            normalize_phone_number('+225 01 02 03 04'),
+            '+22501020304',
+        )
+
+    def test_normalize_phone_number_preserves_international_format(self):
+        self.assertEqual(
+            normalize_phone_number('+22501020304'),
+            '+22501020304',
+        )
+
+    def test_normalize_phone_number_rejects_invalid_number(self):
+        with self.assertRaises(ValueError):
+            normalize_phone_number('12345')
 
     @override_settings(DEBUG=False, SMS_BACKEND='console')
     def test_console_sms_cannot_verify_a_phone_in_production(self):
