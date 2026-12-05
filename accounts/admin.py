@@ -16,7 +16,6 @@ class ProfileAdmin(admin.ModelAdmin):
         'derniere_connexion',
         'verification_date',
         'email_verified',
-        'phone_verified',
     ]
     
     fieldsets = (
@@ -35,7 +34,6 @@ class ProfileAdmin(admin.ModelAdmin):
         ('Vérification', {
             'fields': (
                 'email_verified',
-                'phone_verified',
                 'verification_status',
                 'verified',
                 'verification_date',

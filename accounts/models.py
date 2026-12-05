@@ -114,10 +114,6 @@ class Profile(models.Model):
     activation_token = models.CharField(max_length=100, blank=True, default='')
     activation_token_created_at = models.DateTimeField(null=True, blank=True)
     email_verified = models.BooleanField(default=False)
-    # Vérification par téléphone
-    phone_verification_code = models.CharField(max_length=10, blank=True, default='')
-    phone_verification_created_at = models.DateTimeField(null=True, blank=True)
-    phone_verified = models.BooleanField(default=False)
     date_creation = models.DateTimeField(auto_now_add=True)
     derniere_connexion = models.DateTimeField(auto_now=True)
 

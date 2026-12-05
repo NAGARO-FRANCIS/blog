@@ -174,7 +174,7 @@
                             <dt>{% translate "Nom" %}</dt><dd>{{ profile.user.first_name|default:"—" }}</dd>
                             <dt>{% translate "Prénoms" %}</dt><dd>{{ profile.user.last_name|default:"—" }}</dd>
                             <dt>{% translate "Adresse courriel" %}</dt><dd>{{ profile.user.email|default:"—" }} · {% if profile.email_verified %}{% translate "confirmée" %}{% else %}{% translate "non confirmée" %}{% endif %}</dd>
-                            <dt>{% translate "Téléphone" %}</dt><dd>{{ profile.telephone|default:"—" }} · {% if profile.phone_verified %}{% translate "confirmé" %}{% else %}{% translate "non confirmé" %}{% endif %}</dd>
+                            <dt>{% translate "Téléphone" %}</dt><dd>{{ profile.telephone|default:"—" }}</dd>
                             <dt>{% translate "Type de compte / rôle" %}</dt><dd>{{ profile.get_account_type_display }} · {{ profile.get_role_display }}</dd>
                             <dt>{% translate "Ville / quartier" %}</dt><dd>{{ profile.ville|default:"—" }} / {{ profile.quartier|default:"—" }}</dd>
                             <dt>{% translate "Date de naissance / sexe" %}</dt><dd>{{ profile.date_naissance|default:"—" }} / {{ profile.get_sexe_display|default:"—" }}</dd>

@@ -31,8 +31,8 @@ from .models import (
     VerificationLog,
 )
 from .notification_service import notify_user
-from .views import get_file_hash, send_sms
-from .sms import normalize_phone_number
+from .views import get_file_hash
+from .sms import normalize_phone_number, send_sms
 from logement.models import Etablissement
 
 
@@ -240,7 +240,7 @@ class AccountActivationTests(TestCase):
         DEBUG=True,
         EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
     )
-    @mock.patch('accounts.views.send_sms', return_value=True)
+    @mock.patch('accounts.notification_service.send_sms')
     def test_individual_signup_creates_inactive_user_and_sends_activation_email(self, send_sms_mock):
         administrator = User.objects.create_user(
             username='signup_admin',
@@ -283,7 +283,12 @@ class AccountActivationTests(TestCase):
         self.assertFalse(response.wsgi_request.user.is_authenticated)
         self.assertEqual(len(mail.outbox), 2)
         self.assertIn('activation', mail.outbox[0].subject.lower())
+        self.assertIn('/accounts/activer/', mail.outbox[0].body)
         self.assertIn('nouvelle inscription', mail.outbox[1].subject.lower())
+        created_user = User.objects.get(username='nagaro_touriste')
+        self.assertFalse(created_user.is_active)
+        self.assertFalse(created_user.profile.email_verified)
+        send_sms_mock.assert_not_called()
         notification = Notification.objects.get(
             recipient=administrator,
             notification_type='system',
@@ -292,21 +297,20 @@ class AccountActivationTests(TestCase):
         self.assertIn('Nagaro Touriste', notification.message)
         self.assertIn('Touriste', notification.message)
         self.assertEqual(
-            User.objects.get(username='nagaro_touriste').profile.telephone,
+            created_user.profile.telephone,
             '+22501020304',
         )
+
         self.assertTrue(
-            User.objects.get(username='nagaro_touriste').profile.photo_profil.name
+            created_user.profile.photo_profil.name
         )
-        send_sms_mock.assert_called_once()
-        self.assertEqual(send_sms_mock.call_args.args[0], '+22501020304')
 
     @override_settings(
         DEBUG=True,
         EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
     )
-    @mock.patch('accounts.views.send_sms', return_value=True)
-    def test_professional_signup_sends_code_to_saved_phone(self, send_sms_mock):
+    @mock.patch('accounts.notification_service.send_sms')
+    def test_professional_signup_sends_activation_email(self, send_sms_mock):
         administrator = User.objects.create_user(
             username='professional_signup_admin',
             email='professional-admin@example.com',
@@ -372,13 +376,20 @@ class AccountActivationTests(TestCase):
         )
         self.assertIn('Hôtel test', notification.message)
         self.assertTrue(any('nouvelle inscription' in message.subject.lower() for message in mail.outbox))
-        self.assertEqual(send_sms_mock.call_args.args[0], '+2250701020304')
+        activation_email = next(
+            message for message in mail.outbox
+            if 'activation' in message.subject.lower()
+        )
+        self.assertIn('/accounts/activer/', activation_email.body)
+        self.assertFalse(hotel_owner.is_active)
+        self.assertFalse(hotel_owner.profile.email_verified)
+        send_sms_mock.assert_not_called()
 
     @override_settings(
         DEBUG=True,
         EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
     )
-    @mock.patch('accounts.views.send_sms', return_value=True)
+    @mock.patch('accounts.notification_service.send_sms')
     def test_residence_signup_notifies_administrator(self, send_sms_mock):
         administrator = User.objects.create_user(
             username='residence_signup_admin',
@@ -440,7 +451,14 @@ class AccountActivationTests(TestCase):
         )
         self.assertIn('Résidence test', notification.message)
         self.assertTrue(any('nouvelle inscription' in message.subject.lower() for message in mail.outbox))
-        send_sms_mock.assert_called_once()
+        activation_email = next(
+            message for message in mail.outbox
+            if 'activation' in message.subject.lower()
+        )
+        self.assertIn('/accounts/activer/', activation_email.body)
+        self.assertFalse(residence_owner.is_active)
+        self.assertFalse(residence_owner.profile.email_verified)
+        send_sms_mock.assert_not_called()
 
     def test_smtp_backend_is_used_when_smtp_env_is_configured(self):
         with mock.patch.dict(os.environ, {
@@ -877,7 +895,7 @@ class AccountActivationTests(TestCase):
         user.refresh_from_db()
         self.assertFalse(user.is_active)
 
-    def test_email_activation_alone_does_not_activate_account(self):
+    def test_email_activation_alone_activates_account(self):
         user = User.objects.create_user(
             username='email_only_test',
             email='email.only@example.com',
@@ -897,97 +915,45 @@ class AccountActivationTests(TestCase):
         ))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Adresse email vérifiée')
+        self.assertContains(response, 'Votre adresse email a été vérifiée')
         user.refresh_from_db()
         profile.refresh_from_db()
         self.assertTrue(profile.email_verified)
-        self.assertFalse(profile.phone_verified)
-        self.assertFalse(user.is_active)
+        self.assertTrue(user.is_active)
 
-    def test_phone_activation_alone_does_not_activate_account(self):
+    @override_settings(
+        DEBUG=True,
+        EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+    )
+    def test_pending_user_can_resend_activation_email(self):
         user = User.objects.create_user(
-            username='phone_only_test',
-            email='phone.only@example.com',
+            username='resend_activation_test',
+            email='resend.activation@example.com',
             password='StrongPassword123!',
+            is_active=False,
         )
-        user.is_active = False
-        user.save(update_fields=['is_active'])
-        profile = user.profile
-        profile.phone_verification_code = '123456'
-        profile.phone_verification_created_at = timezone.now()
-        profile.activation_token = 'phone-token'
-        profile.activation_token_created_at = timezone.now()
-        profile.save(update_fields=[
-            'phone_verification_code',
-            'phone_verification_created_at',
-            'activation_token',
-            'activation_token_created_at',
-        ])
-        session = self.client.session
-        session['pending_user_id'] = user.pk
-        session.save()
 
         response = self.client.post(
-            reverse('accounts:verify_phone'),
-            {'code': '123456'},
+            reverse('accounts:resend_activation'),
+            {'email': user.email},
         )
 
         self.assertRedirects(response, reverse('accounts:inscription_pending'))
-        user.refresh_from_db()
-        profile.refresh_from_db()
-        self.assertTrue(profile.phone_verified)
-        self.assertFalse(profile.email_verified)
-        self.assertFalse(user.is_active)
-        self.assertNotIn('_auth_user_id', self.client.session)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('activation', mail.outbox[0].subject.lower())
+        self.assertIn('/accounts/activer/', mail.outbox[0].body)
+        user.profile.refresh_from_db()
+        self.assertTrue(user.profile.activation_token)
 
-        uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
-        response = self.client.get(reverse(
-            'accounts:activate_account',
-            kwargs={'uidb64': uidb64, 'token': 'phone-token'},
-        ))
-        self.assertContains(response, 'Compte activé')
-        user.refresh_from_db()
-        self.assertTrue(user.is_active)
+    def test_legacy_phone_verification_endpoints_are_removed(self):
+        response = self.client.get('/accounts/inscription/verify-phone/')
+        self.assertEqual(response.status_code, 404)
 
-    def test_account_activates_only_after_both_email_and_phone_are_verified(self):
-        user = User.objects.create_user(
-            username='both_channels_test',
-            email='both.channels@example.com',
-            password='StrongPassword123!',
-        )
-        user.is_active = False
-        user.save(update_fields=['is_active'])
-        profile = user.profile
-        profile.activation_token = 'both-token'
-        profile.activation_token_created_at = timezone.now()
-        profile.save(update_fields=['activation_token', 'activation_token_created_at'])
-        uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
-        self.client.get(reverse(
-            'accounts:activate_account',
-            kwargs={'uidb64': uidb64, 'token': 'both-token'},
-        ))
-
-        profile.refresh_from_db()
-        profile.phone_verification_code = '654321'
-        profile.phone_verification_created_at = timezone.now()
-        profile.save(update_fields=['phone_verification_code', 'phone_verification_created_at'])
-        session = self.client.session
-        session['pending_user_id'] = user.pk
-        session.save()
-
-        response = self.client.post(reverse('accounts:verify_phone'), {'code': '654321'})
-
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(response['Location'], reverse('accounts:dashboard'))
-        user.refresh_from_db()
-        profile.refresh_from_db()
-        self.assertTrue(user.is_active)
-        self.assertTrue(profile.email_verified)
-        self.assertTrue(profile.phone_verified)
-        self.assertEqual(int(self.client.session['_auth_user_id']), user.pk)
+        response = self.client.post('/accounts/inscription/resend-phone-code/', {})
+        self.assertEqual(response.status_code, 404)
 
     @override_settings(DEBUG=False, SMS_BACKEND='console')
-    def test_console_sms_cannot_verify_a_phone_in_production(self):
+    def test_console_sms_backend_is_disabled_in_production(self):
         self.assertFalse(send_sms('+22501020304', 'Code de test'))
 
     def test_normalize_ivoirian_local_phone_number(self):
@@ -1011,10 +977,6 @@ class AccountActivationTests(TestCase):
     def test_normalize_phone_number_rejects_invalid_number(self):
         with self.assertRaises(ValueError):
             normalize_phone_number('12345')
-
-    @override_settings(DEBUG=False, SMS_BACKEND='console')
-    def test_console_sms_cannot_verify_a_phone_in_production(self):
-        self.assertFalse(send_sms('+22501020304', 'Code de test'))
 
     @override_settings(
         DEBUG=False,
@@ -1074,56 +1036,6 @@ class AccountActivationTests(TestCase):
             send_sms('+22501020304', 'Code de test')
         )
         urlopen_mock.assert_not_called()
-    @mock.patch('accounts.views.send_sms', return_value=True)
-    def test_resend_phone_code_refuses_ambiguous_phone_number(self, send_sms_mock):
-        users = [
-            User.objects.create_user(username=f'duplicate_phone_{index}')
-            for index in range(2)
-        ]
-        for user in users:
-            profile = user.profile
-            profile.telephone = '0103280809'
-            profile.phone_verification_code = '123456'
-            profile.save(update_fields=['telephone', 'phone_verification_code'])
-
-        response = self.client.post(
-            reverse('accounts:resend_phone_code'),
-            {'phone': '0103280809'},
-            follow=True,
-        )
-
-        self.assertContains(
-            response,
-            'Plusieurs comptes sont associés à ce numéro',
-            status_code=200,
-        )
-        send_sms_mock.assert_not_called()
-        for user in users:
-            user.profile.refresh_from_db()
-            self.assertEqual(user.profile.phone_verification_code, '123456')
-
-    @mock.patch('accounts.views.send_sms', return_value=True)
-    def test_resend_phone_code_works_for_a_unique_phone_number(self, send_sms_mock):
-        user = User.objects.create_user(username='unique_phone_user')
-        user.is_active = False
-        user.save(update_fields=['is_active'])
-        profile = user.profile
-        profile.telephone = '0103280809'
-        profile.save(update_fields=['telephone'])
-
-        response = self.client.post(
-            reverse('accounts:resend_phone_code'),
-            {'phone': '0103280809'},
-        )
-
-        self.assertRedirects(response, reverse('accounts:verify_phone'))
-        send_sms_mock.assert_called_once()
-        self.assertEqual(send_sms_mock.call_args.args[0], '0103280809')
-        profile.refresh_from_db()
-        self.assertEqual(profile.phone_verification_code, send_sms_mock.call_args.args[1].split(': ')[1])
-        self.assertEqual(self.client.session['pending_user_id'], user.pk)
-
-
 class ProfessionalDashboardConsistencyTests(TestCase):
     def test_dashboard_uses_live_stay_payment_and_review_data(self):
         from logement.models import AvisLogement, Logement, Paiement, Reservation

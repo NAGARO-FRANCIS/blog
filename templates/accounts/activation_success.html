@@ -1,18 +1,39 @@
 {% extends 'base.html' %}
 {% load i18n %}
 
-{% block title %}{% translate "Vérification de l’email" %} - Ivoire Connect{% endblock %}
+{% block title %}{% translate "Compte activé" %} - Ivoire Connect{% endblock %}
 
 {% block content %}
-<div class="container" style="max-width: 700px; margin: 3rem auto; padding: 2rem; background: white; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.08);">
-    {% if account_activated %}
-        <h1>✅ {% translate "Compte activé" %}</h1>
-        <p>{% translate "Votre adresse email et votre numéro de téléphone ont été vérifiés." %}</p>
-        <a href="{% url 'accounts:login' %}" class="btn">{% translate "Se connecter" %}</a>
-    {% else %}
-        <h1>✅ {% translate "Adresse email vérifiée" %}</h1>
-        <p>{% translate "Vérifiez aussi votre numéro de téléphone pour activer le compte." %}</p>
-        <a href="{% url 'accounts:inscription_pending' %}" class="btn">{% translate "Continuer la vérification" %}</a>
-    {% endif %}
+<div class="container" style="max-width: 700px; margin: 3rem auto; padding: 2.5rem; background: white; border-radius: 16px; box-shadow: 0 4px 15px rgba(0,0,0,0.08);">
+
+    <div style="text-align: center;">
+        <div style="font-size: 55px;">✅</div>
+
+        <h1 style="color: #123B63;">
+            {% translate "Votre compte est activé !" %}
+        </h1>
+
+        <p>
+            {% translate "Votre adresse email a été vérifiée avec succès et votre compte Ivoire Connect est maintenant activé." %}
+        </p>
+    </div>
+
+    <div style="background: #eff6ff; padding: 1.5rem; border-radius: 10px; margin: 1.5rem 0;">
+        <p>
+            {% translate "Vous pouvez maintenant vous connecter à votre compte." %}
+        </p>
+
+        <p>
+            {% translate "La vérification administrative de votre profil et de vos documents, lorsqu'elle est nécessaire, reste une étape distincte." %}
+        </p>
+    </div>
+
+    <div style="text-align: center;">
+        <a href="{% url 'accounts:login' %}" class="btn"
+           style="display: inline-block; padding: 12px 25px; background: #123B63; color: white; border-radius: 8px; text-decoration: none;">
+            {% translate "Se connecter" %}
+        </a>
+    </div>
+
 </div>
 {% endblock %}

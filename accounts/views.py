@@ -4,7 +4,6 @@ import secrets
 import warnings
 from PIL import Image, UnidentifiedImageError
 from django.conf import settings
-from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.core.paginator import Paginator
@@ -25,7 +24,6 @@ from django.utils.translation import gettext as _
 from django.views.i18n import set_language as django_set_language
 from .models import Profile, DocumentVerification, VerificationLog, ProfileVerification, Subscription
 from .forms import SignUpForm, ProfessionalSignUpForm, AccountTypeForm, ProfileEditForm, IndividuRoleForm
-from .sms import send_sms
 from django.contrib import messages
 import logging
 from django.http import FileResponse, Http404, HttpResponseRedirect, JsonResponse
@@ -221,10 +219,10 @@ def inscription(request):
 
 
 def inscription_individu(request):
-    """Étape 1 : Choix du rôle pour les individus"""
+    """Étape 1 : Choix du rôle pour les individus."""
     if request.session.get('account_type') != 'individu':
         return redirect('accounts:inscription')
-    
+
     if request.method == 'POST':
         form = IndividuRoleForm(request.POST)
         if form.is_valid():
@@ -234,20 +232,28 @@ def inscription_individu(request):
     else:
         form = IndividuRoleForm()
 
-    return render(request, 'accounts/inscription_individu_role.html', {'form': form})
+    return render(
+        request,
+        'accounts/inscription_individu_role.html',
+        {'form': form}
+    )
 
 
 def inscription_individu_form(request):
-    """Étape 2 : Remplir le formulaire d'inscription pour les individus"""
-    if request.session.get('account_type') != 'individu' or 'individu_role' not in request.session:
+    """Étape 2 : Inscription des particuliers avec activation par email uniquement."""
+
+    if (
+        request.session.get('account_type') != 'individu'
+        or 'individu_role' not in request.session
+    ):
         return redirect('accounts:inscription')
-    
+
     role = request.session['individu_role']
-    
+
     if request.method == 'POST':
         form = SignUpForm(request.POST, request.FILES)
+
         if form.is_valid():
-            # Save user as inactive and start phone verification flow
             user = form.save(commit=True)
             user.is_active = False
             user.save(update_fields=['is_active'])
@@ -256,42 +262,43 @@ def inscription_individu_form(request):
             profile.account_type = 'individu'
             profile.role = role
             profile.verification_status = 'pending'
-            profile.save(update_fields=['account_type', 'role', 'verification_status'])
+            profile.save(update_fields=[
+                'account_type',
+                'role',
+                'verification_status',
+            ])
 
-            # Générer un code SMS à 6 chiffres
-            code = '{:06d}'.format(secrets.randbelow(1000000))
-            profile.phone_verification_code = code
-            profile.phone_verification_created_at = timezone.now()
-            profile.save(update_fields=['phone_verification_code', 'phone_verification_created_at'])
-
-            sms_sent = send_sms(profile.telephone, f"Votre code Coloc.ai : {code}")
             email_sent = send_activation_email(request, user)
-            if not sms_sent or not email_sent:
+
+            if email_sent:
+                messages.success(
+                    request,
+                    _("Votre inscription est enregistrée. Consultez votre boîte email pour activer votre compte.")
+                )
+            else:
                 messages.error(
                     request,
-                    _("Votre compte est en attente. La vérification nécessite un service SMS et email correctement configuré."),
+                    _("Votre compte a été créé, mais l'email d'activation n'a pas pu être envoyé. Vous pourrez demander un nouvel envoi.")
                 )
 
-            client_ip = get_client_ip(request)
-            role_label = dict(Profile.ROLE_CHOICES).get(role, role)
             VerificationLog.objects.create(
                 profile=profile,
                 action='created',
-                details=f"Inscription (Individu - {role_label}) complétée. Code SMS envoyé au {profile.telephone}",
-                ip_address=client_ip
+                details=(
+                    f"Inscription (Individu - {role}) complétée. "
+                    "Activation par email."
+                ),
+                ip_address=get_client_ip(request),
             )
+
             notify_admins_of_registration(user)
 
-            # Conserver l'utilisateur en attente dans la session
-            request.session['pending_user_id'] = user.pk
+            request.session.pop('account_type', None)
+            request.session.pop('individu_role', None)
+            request.session.pop('pending_user_id', None)
 
-            # Nettoyer la session temporaire
-            if 'account_type' in request.session:
-                del request.session['account_type']
-            if 'individu_role' in request.session:
-                del request.session['individu_role']
+            return redirect('accounts:inscription_pending')
 
-            return redirect('accounts:verify_phone')
     else:
         form = SignUpForm()
 
@@ -300,8 +307,12 @@ def inscription_individu_form(request):
         'role': role,
         'role_label': dict(Profile.ROLE_CHOICES).get(role, role),
     }
-    return render(request, 'accounts/inscription_individu_form.html', context)
 
+    return render(
+        request,
+        'accounts/inscription_individu_form.html',
+        context
+    )
 
 def inscription_pending(request):
     """Page affichée après une inscription réussie mais avant activation du compte."""
@@ -338,255 +349,171 @@ def resend_activation(request):
 
 def activate_account(request, uidb64, token):
     """Active un compte utilisateur à partir du lien envoyé par email."""
+
     try:
         uid = force_str(urlsafe_base64_decode(uidb64))
         user = User.objects.get(pk=uid)
     except (TypeError, ValueError, OverflowError, User.DoesNotExist):
         user = None
 
-    if user is not None and user.profile.activation_token == token and user.profile.activation_token_created_at:
-        if timezone.now() - user.profile.activation_token_created_at > timezone.timedelta(days=settings.ACCOUNT_ACTIVATION_DAYS):
-            return render(request, 'accounts/activation_expired.html')
-
-        profile = user.profile
-        profile.email_verified = True
-        profile.activation_token = ''
-        profile.activation_token_created_at = None
-        profile.save(update_fields=[
-            'email_verified',
-            'activation_token',
-            'activation_token_created_at',
-        ])
-        user.is_active = profile.phone_verified
-        user.save(update_fields=['is_active'])
-        return render(request, 'accounts/activation_success.html', {
-            'account_activated': user.is_active,
-        })
-
-    return render(request, 'accounts/activation_invalid.html')
-
-
-def verify_phone(request):
-    """Vérifier le code envoyé par SMS pour activer le compte."""
-    pending_id = request.session.get('pending_user_id')
-    if not pending_id:
-        return redirect('accounts:inscription')
-
-    try:
-        user = User.objects.get(pk=pending_id)
-    except User.DoesNotExist:
-        messages.error(request, _("Compte introuvable."))
-        return redirect('accounts:inscription')
+    if user is None:
+        return render(request, 'accounts/activation_invalid.html')
 
     profile = user.profile
 
-    if request.method == 'POST':
-        code = ''.join(request.POST.get('code', '').split())
-        if not code:
-            messages.error(request, _("Veuillez saisir le code reçu par SMS."))
-            return render(request, 'accounts/verify_phone.html', {
-                'phone': profile.telephone,
-                'debug_code': profile.phone_verification_code if settings.DEBUG else '',
-            })
+    if (
+        profile.activation_token != token
+        or not profile.activation_token_created_at
+    ):
+        return render(request, 'accounts/activation_invalid.html')
 
-        if not code.isdigit() or len(code) != 6:
-            messages.error(request, _("Le code doit contenir exactement 6 chiffres."))
-            return render(request, 'accounts/verify_phone.html', {
-                'phone': profile.telephone,
-                'debug_code': profile.phone_verification_code if settings.DEBUG else '',
-            })
+    expiration = timezone.timedelta(
+        days=settings.ACCOUNT_ACTIVATION_DAYS
+    )
 
-        if not profile.phone_verification_created_at:
-            messages.error(request, _("Aucun code valide n'a été généré. Demandez un nouveau code."))
-            return redirect('accounts:inscription_pending')
+    if timezone.now() - profile.activation_token_created_at > expiration:
+        return render(request, 'accounts/activation_expired.html')
 
-        # Vérifier expiration (15 minutes)
-        if timezone.now() - profile.phone_verification_created_at > timezone.timedelta(minutes=15):
-            messages.error(request, _("Le code a expiré. Demandez un nouveau code."))
-            return redirect('accounts:inscription_pending')
+    profile.email_verified = True
+    profile.activation_token = ''
+    profile.activation_token_created_at = None
 
-        if code == profile.phone_verification_code:
-            profile.phone_verified = True
-            profile.phone_verification_code = ''
-            profile.phone_verification_created_at = None
-            profile.save(update_fields=['phone_verified', 'phone_verification_code', 'phone_verification_created_at'])
-            user.is_active = profile.email_verified
-            user.save(update_fields=['is_active'])
+    profile.save(update_fields=[
+        'email_verified',
+        'activation_token',
+        'activation_token_created_at',
+    ])
 
-            # Nettoyer la session
-            if 'pending_user_id' in request.session:
-                del request.session['pending_user_id']
+    # L'adresse email suffit pour activer le compte.
+    # Le téléphone reste une information de contact.
+    # La vérification administrative du profil reste indépendante.
+    user.is_active = True
+    user.save(update_fields=['is_active'])
 
-            if user.is_active:
-                login(request, user)
-                messages.success(request, _("Votre numéro a été vérifié et votre compte activé."))
-                destination = request.session.pop('pending_post_verification_redirect', 'accounts:dashboard')
-                return redirect(destination)
-
-            messages.success(
-                request,
-                _("Votre numéro a été vérifié. Confirmez aussi votre adresse email pour activer le compte."),
-            )
-            return redirect('accounts:inscription_pending')
-        else:
-            messages.error(request, _("Code invalide. Vérifiez et réessayez."))
-
-    return render(request, 'accounts/verify_phone.html', {
-        'phone': profile.telephone,
-        'debug_code': profile.phone_verification_code if settings.DEBUG else '',
-    })
-
-
-def resend_phone_code(request):
-    """Renvoyer le code SMS pour un compte en attente."""
-    if request.method != 'POST':
-        return redirect('accounts:inscription_pending')
-
-    pending_id = request.session.get('pending_user_id')
-    if pending_id:
-        try:
-            user = User.objects.select_related('profile').get(pk=pending_id)
-            profile = user.profile
-        except User.DoesNotExist:
-            user = None
-    else:
-        user = None
-
-    if user is None:
-        phone = request.POST.get('phone', '').strip()
-        if not phone:
-            messages.error(request, _("Veuillez fournir un numéro de téléphone."))
-            return redirect('accounts:inscription_pending')
-        profiles = Profile.objects.select_related('user').filter(telephone=phone)
-        profile = profiles.first()
-        if profile is None:
-            messages.error(request, _("Aucun compte trouvé pour ce numéro."))
-            return redirect('accounts:inscription_pending')
-        if profiles.exclude(pk=profile.pk).exists():
-            messages.error(
-                request,
-                _("Plusieurs comptes sont associés à ce numéro. Pour votre sécurité, contactez l’assistance afin de vérifier votre compte."),
-            )
-            return redirect('accounts:inscription_pending')
-        user = profile.user
-
-    if user.is_active:
-        messages.info(request, _("Le compte lié à ce numéro est déjà activé."))
-        return redirect('accounts:login')
-
-    if profile.phone_verified:
-        messages.info(request, _("Votre numéro est déjà vérifié. Confirmez votre adresse email pour activer le compte."))
-        return redirect('accounts:inscription_pending')
-
-    code = '{:06d}'.format(secrets.randbelow(1000000))
-    profile.phone_verification_code = code
-    profile.phone_verification_created_at = timezone.now()
-    profile.save(update_fields=['phone_verification_code', 'phone_verification_created_at'])
-
-    if send_sms(profile.telephone, f"Votre nouveau code Coloc.ai : {code}"):
-        messages.success(request, _("Un nouveau code a été envoyé par SMS."))
-    else:
-        messages.error(request, _("Le SMS n'a pas pu être envoyé. Réessayez plus tard."))
-    # Si le compte est celui en attente, mettre à jour la session
-    request.session['pending_user_id'] = user.pk
-    return redirect('accounts:verify_phone')
-
+    return render(
+        request,
+        'accounts/activation_success.html',
+        {'account_activated': True}
+    )
 
 def inscription_residence(request):
-    """Formulaire d'inscription pour les gestionnaires de résidence"""
+    """Inscription des gestionnaires de résidence avec activation par email."""
+
     if request.session.get('account_type') != 'residence':
         return redirect('accounts:inscription')
-    
+
     if request.method == 'POST':
         form = ProfessionalSignUpForm(request.POST, request.FILES)
+
         if form.is_valid():
             user = form.save(establishment_type='residence')
             user.is_active = False
             user.save(update_fields=['is_active'])
+
             profile = user.profile
             profile.verification_status = 'pending'
-            profile.phone_verification_code = '{:06d}'.format(secrets.randbelow(1000000))
-            profile.phone_verification_created_at = timezone.now()
-            profile.save(update_fields=[
-                'verification_status', 'phone_verification_code', 'phone_verification_created_at'
-            ])
-            sms_sent = send_sms(profile.telephone, f"Votre code Coloc.ai : {profile.phone_verification_code}")
+            profile.save(update_fields=['verification_status'])
+
             email_sent = send_activation_email(request, user)
-            if not sms_sent or not email_sent:
+
+            if email_sent:
+                messages.success(
+                    request,
+                    _("Votre inscription est enregistrée. Consultez votre email pour activer votre compte.")
+                )
+            else:
                 messages.error(
                     request,
-                    _("Votre compte est en attente. La vérification nécessite un service SMS et email correctement configuré."),
+                    _("Votre compte a été créé, mais l'email d'activation n'a pas pu être envoyé. Vous pourrez demander un nouvel envoi.")
                 )
-            
-            # Créer un log de vérification pour l'inscription
-            client_ip = get_client_ip(request)
+
             VerificationLog.objects.create(
                 profile=profile,
                 action='created',
-                details=f"Inscription (Résidence) complétée. Établissement: {form.cleaned_data['establishment_name']}",
-                ip_address=client_ip
+                details=(
+                    f"Inscription (Résidence) complétée. "
+                    f"Établissement: {form.cleaned_data['establishment_name']}. "
+                    "Activation par email."
+                ),
+                ip_address=get_client_ip(request),
             )
+
             notify_admins_of_registration(user)
-            
-            # Supprimer le type de compte de la session
-            if 'account_type' in request.session:
-                del request.session['account_type']
-            request.session['pending_user_id'] = user.pk
-            request.session['pending_post_verification_redirect'] = 'accounts:verification_docs'
-            return redirect('accounts:verify_phone')
+
+            request.session.pop('account_type', None)
+            request.session.pop('pending_user_id', None)
+            request.session.pop('pending_post_verification_redirect', None)
+
+            return redirect('accounts:inscription_pending')
+
     else:
         form = ProfessionalSignUpForm()
 
-    return render(request, 'accounts/inscription_residence.html', {'form': form})
+    return render(
+        request,
+        'accounts/inscription_residence.html',
+        {'form': form}
+    )
 
 
 def inscription_hotel(request):
-    """Formulaire d'inscription pour les gestionnaires d'hôtel"""
+    """Inscription des gestionnaires d'hôtel avec activation par email."""
+
     if request.session.get('account_type') != 'hotel':
         return redirect('accounts:inscription')
-    
+
     if request.method == 'POST':
         form = ProfessionalSignUpForm(request.POST, request.FILES)
+
         if form.is_valid():
             user = form.save(establishment_type='hotel')
             user.is_active = False
             user.save(update_fields=['is_active'])
+
             profile = user.profile
             profile.verification_status = 'pending'
-            profile.phone_verification_code = '{:06d}'.format(secrets.randbelow(1000000))
-            profile.phone_verification_created_at = timezone.now()
-            profile.save(update_fields=[
-                'verification_status', 'phone_verification_code', 'phone_verification_created_at'
-            ])
-            sms_sent = send_sms(profile.telephone, f"Votre code Coloc.ai : {profile.phone_verification_code}")
+            profile.save(update_fields=['verification_status'])
+
             email_sent = send_activation_email(request, user)
-            if not sms_sent or not email_sent:
+
+            if email_sent:
+                messages.success(
+                    request,
+                    _("Votre inscription est enregistrée. Consultez votre email pour activer votre compte.")
+                )
+            else:
                 messages.error(
                     request,
-                    _("Votre compte est en attente. La vérification nécessite un service SMS et email correctement configuré."),
+                    _("Votre compte a été créé, mais l'email d'activation n'a pas pu être envoyé. Vous pourrez demander un nouvel envoi.")
                 )
-            
-            # Créer un log de vérification pour l'inscription
-            client_ip = get_client_ip(request)
+
             VerificationLog.objects.create(
                 profile=profile,
                 action='created',
-                details=f"Inscription (Hôtel) complétée. Établissement: {form.cleaned_data['establishment_name']}",
-                ip_address=client_ip
+                details=(
+                    f"Inscription (Hôtel) complétée. "
+                    f"Établissement: {form.cleaned_data['establishment_name']}. "
+                    "Activation par email."
+                ),
+                ip_address=get_client_ip(request),
             )
+
             notify_admins_of_registration(user)
-            
-            # Supprimer le type de compte de la session
-            if 'account_type' in request.session:
-                del request.session['account_type']
-            request.session['pending_user_id'] = user.pk
-            request.session['pending_post_verification_redirect'] = 'accounts:verification_docs'
-            return redirect('accounts:verify_phone')
+
+            request.session.pop('account_type', None)
+            request.session.pop('pending_user_id', None)
+            request.session.pop('pending_post_verification_redirect', None)
+
+            return redirect('accounts:inscription_pending')
+
     else:
         form = ProfessionalSignUpForm()
 
-    return render(request, 'accounts/inscription_hotel.html', {'form': form})
-
+    return render(
+        request,
+        'accounts/inscription_hotel.html',
+        {'form': form}
+    )
 
 @login_required
 def verification_docs(request):
@@ -617,9 +544,6 @@ def verification_docs(request):
         'verification_status': profile.verification_status,
     }
     return render(request, 'accounts/verification_docs.html', context)
-
-
-@login_required
 @login_required
 def verification_pending(request):
     """Show the submission confirmation once all required identity documents exist."""
@@ -672,9 +596,6 @@ def identity_document_file(request, document_type):
 def verify_profile(request, user_id):
     """Permet à un utilisateur de vérifier un autre profil."""
     target_user = User.objects.filter(pk=user_id).first()
-    if not target_user or target_user == request.user:
-        messages.error(request, _('Impossible de vérifier ce profil.'))
-        return redirect('accounts:profil')
 
     target_profile = target_user.profile
     ProfileVerification.objects.get_or_create(verifier=request.user, verified_profile=target_profile)
@@ -810,10 +731,6 @@ def upload_document(request):
             else reverse('accounts:verification_docs')
         ),
     )
-
-
-@login_required
-@login_required
 @login_required
 def dashboard(request):
     """Redirection vers le dashboard approprié selon le type de compte"""

@@ -73,7 +73,7 @@ def notify_admins_of_registration(user):
     message = (
         f'Nouvelle inscription de {user.get_full_name() or user.username} '
         f'(@{user.username}, {user.email or "courriel non renseigné"}). '
-        f'{account_details} Le compte attend la confirmation du téléphone et '
+        f'{account_details} Le compte attend la confirmation de son adresse courriel et '
         'la vérification des pièces avant toute publication.'
     )
     administrators = User.objects.filter(is_staff=True, is_active=True).exclude(pk=user.pk)

@@ -5,7 +5,6 @@ from .views import (
     inscription, inscription_individu, inscription_individu_form, inscription_residence, inscription_hotel,
     inscription_pending, activate_account,
     resend_activation,
-    verify_phone, resend_phone_code,
     dashboard, dashboard_individu, dashboard_residence, dashboard_hotel,
     profil, profil_user, rechercher_profils, edit_profil, account_settings, verification_docs, verification_pending, identity_document_file, upload_document, verify_profile,
     PasswordChangeView, PasswordResetConfirmView, PasswordResetView,
@@ -27,8 +26,6 @@ urlpatterns = [
     path('inscription/hotel/', inscription_hotel, name='inscription_hotel'),
     path('inscription/pending/', inscription_pending, name='inscription_pending'),
     path('inscription/resend-activation/', resend_activation, name='resend_activation'),
-    path('inscription/verify-phone/', verify_phone, name='verify_phone'),
-    path('inscription/resend-phone-code/', resend_phone_code, name='resend_phone_code'),
     path('activer/<uidb64>/<token>/', activate_account, name='activate_account'),
     
     # Dashboard

@@ -899,7 +899,6 @@ class AdminPanelDashboardTests(TestCase):
         user.profile.refresh_from_db()
         self.assertTrue(user.is_active)
         self.assertFalse(user.profile.email_verified)
-        self.assertFalse(user.profile.phone_verified)
         self.assertFalse(user.profile.verified)
         self.assertEqual(user.profile.verification_status, 'pending')
         self.assertTrue(

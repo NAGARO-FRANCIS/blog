@@ -1,38 +1,83 @@
 {% extends 'base.html' %}
 {% load i18n %}
 
-{% block title %}{% translate "Vérifiez votre téléphone" %} - Ivoire Connect{% endblock %}
+{% block title %}{% translate "Activation de votre compte" %} - Ivoire Connect{% endblock %}
 
 {% block content %}
-<div class="container" style="max-width: 700px; margin: 3rem auto; padding: 2rem; background: white; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.08);">
-    <h1>📱 {% translate "Vérifiez votre téléphone" %}</h1>
-    <p>{% translate "Votre compte a bien été créé, mais il doit encore être activé par SMS avant de pouvoir se connecter." %}</p>
-    <p>{% translate "Un code de vérification a été envoyé au numéro de téléphone que vous avez fourni." %}</p>
-    <p>{% translate "Si vous ne recevez pas le SMS, vérifiez votre réseau ou demandez un nouveau code ci-dessous." %}</p>
+<div class="container" style="max-width: 700px; margin: 3rem auto; padding: 2.5rem; background: white; border-radius: 16px; box-shadow: 0 4px 15px rgba(0,0,0,0.08);">
+
+    <div style="text-align: center; margin-bottom: 2rem;">
+        <div style="font-size: 55px;">📧</div>
+        <h1 style="color: #123B63; margin-bottom: 1rem;">
+            {% translate "Vérifiez votre adresse email" %}
+        </h1>
+    </div>
+
+    <div style="background: #eff6ff; padding: 1.5rem; border-radius: 10px; margin-bottom: 1.5rem;">
+        <p>
+            {% translate "Votre inscription sur Ivoire Connect a bien été enregistrée." %}
+        </p>
+
+        <p>
+            {% translate "Pour activer votre compte, veuillez consulter votre boîte de réception et cliquer sur le lien d'activation que nous vous avons envoyé par email." %}
+        </p>
+
+        <p>
+            {% translate "Pensez également à vérifier votre dossier de courriers indésirables (Spam)." %}
+        </p>
+    </div>
+
     {% if messages %}
-        <div class="messages">
+        <div class="messages" style="margin-bottom: 1.5rem;">
             {% for message in messages %}
-                <div class="alert {{ message.tags }}">{{ message }}</div>
+                <div class="alert {{ message.tags }}" style="padding: 12px; border-radius: 8px; margin-bottom: 10px;">
+                    {{ message }}
+                </div>
             {% endfor %}
         </div>
     {% endif %}
 
-    <div style="margin-top: 1rem;">
-        <form method="post" action="{% url 'accounts:resend_phone_code' %}">
-            {% csrf_token %}
-            <label for="resend_phone">{% translate "Numéro de téléphone pour renvoi" %}</label>
-            <input id="resend_phone" type="text" name="phone" placeholder="+225XXXXXXXX" required style="width:100%; padding:8px; margin:8px 0;" />
-            <button type="submit" class="btn">{% translate "Renvoyer le code SMS" %}</button>
-        </form>
-    </div>
-    <div style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;">
+    <div style="border-top: 1px solid #e5e7eb; padding-top: 1.5rem;">
+
+        <h3 style="color: #123B63;">
+            {% translate "Vous n'avez pas reçu l'email ?" %}
+        </h3>
+
+        <p>
+            {% translate "Saisissez l'adresse email utilisée lors de votre inscription pour recevoir un nouveau lien d'activation." %}
+        </p>
+
         <form method="post" action="{% url 'accounts:resend_activation' %}">
             {% csrf_token %}
-            <label for="resend_activation_email">{% translate "Adresse email pour renvoyer le lien d'activation" %}</label>
-            <input id="resend_activation_email" type="email" name="email" placeholder="vous@example.com" required style="width:100%; padding:8px; margin:8px 0;" />
-            <button type="submit" class="btn">{% translate "Renvoyer l'email d'activation" %}</button>
+
+            <label for="resend_activation_email">
+                {% translate "Votre adresse email" %}
+            </label>
+
+            <input
+                id="resend_activation_email"
+                type="email"
+                name="email"
+                placeholder="vous@example.com"
+                required
+                style="width: 100%; box-sizing: border-box; padding: 12px; margin: 10px 0 15px; border: 1px solid #d1d5db; border-radius: 8px;"
+            />
+
+            <button
+                type="submit"
+                class="btn"
+                style="width: 100%; padding: 12px; background: #123B63; color: white; border: none; border-radius: 8px; cursor: pointer;"
+            >
+                {% translate "Renvoyer le lien d'activation" %}
+            </button>
         </form>
     </div>
-    <a href="{% url 'accounts:login' %}" class="btn">{% translate "Retour à la connexion" %}</a>
+
+    <div style="text-align: center; margin-top: 2rem;">
+        <a href="{% url 'accounts:login' %}" class="btn">
+            {% translate "Retour à la connexion" %}
+        </a>
+    </div>
+
 </div>
 {% endblock %}

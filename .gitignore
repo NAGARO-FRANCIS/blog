@@ -42,3 +42,6 @@ db.sqlite3
 .env
 .env.local
 .env.*.local
+
+# Local backups - never publish
+backup_*/
