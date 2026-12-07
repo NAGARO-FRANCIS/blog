@@ -40,24 +40,41 @@ class AccountSecurityMiddlewareTests(TestCase):
     def setUp(self):
         cache.clear()
 
-    def tearDown(self):
-        cache.clear()
-
+        def tearDown(self):
+            cache.clear()
     @override_settings(ACCOUNT_RATE_LIMITS={'login': (2, 60), 'signup': (2, 60)})
     def test_login_and_signup_posts_are_rate_limited(self):
+        # 1. Vérifier la limitation des tentatives de connexion
         login_url = reverse('accounts:login')
+
         for _ in range(2):
-            self.assertEqual(self.client.post(login_url, {}).status_code, 200)
+            response = self.client.post(login_url, {})
+            self.assertEqual(response.status_code, 200)
 
         limited_login = self.client.post(login_url, {})
         self.assertEqual(limited_login.status_code, 429)
         self.assertEqual(limited_login['Retry-After'], '60')
 
+        # 2. Vérifier que les étapes intermédiaires d'inscription
+        # ne consomment pas les tentatives autorisées.
         signup_url = reverse('accounts:inscription')
-        for _ in range(2):
-            self.assertEqual(self.client.post(signup_url, {}).status_code, 200)
 
-        self.assertEqual(self.client.post(signup_url, {}).status_code, 429)
+        for _ in range(3):
+            response = self.client.post(signup_url, {})
+            self.assertEqual(response.status_code, 200)
+
+        # 3. Vérifier la limitation sur le formulaire final.
+        signup_final_url = '/accounts/inscription/individu/formulaire/'
+
+        for _ in range(2):
+            response = self.client.post(signup_final_url, {})
+            self.assertEqual(response.status_code, 302)
+
+        # 4. La troisième tentative doit être bloquée.
+        limited_signup = self.client.post(signup_final_url, {})
+        self.assertEqual(limited_signup.status_code, 429)
+        self.assertEqual(limited_signup['Retry-After'], '60')
+
 
     def test_login_form_is_protected_by_csrf_and_security_headers_are_set(self):
         csrf_client = Client(enforce_csrf_checks=True)

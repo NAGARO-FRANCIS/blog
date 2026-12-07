@@ -53,14 +53,11 @@ class AccountRateLimitMiddleware:
 
     @staticmethod
     def _get_client_ip(request):
-        """
-        Retrieve the visitor IP from trusted proxy headers,
-        with a fallback to REMOTE_ADDR.
-        """
+        """Retrieve the visitor IP from trusted proxy headers."""
 
-        remote_addr = (
-            request.META.get("HTTP_CF_CONNECTING_IP", "").strip()
-        )
+        remote_addr = request.META.get(
+            "HTTP_CF_CONNECTING_IP", ""
+        ).strip()
 
         if remote_addr:
             return remote_addr
@@ -76,13 +73,23 @@ class AccountRateLimitMiddleware:
 
     @staticmethod
     def _scope_for_request(request):
+        """Limit only actual login and final registration submissions."""
+
         if request.method != "POST":
             return None
 
-        if request.path_info == "/accounts/login/":
+        path = request.path_info.rstrip("/")
+
+        if path == "/accounts/login":
             return "login"
 
-        if request.path_info.startswith("/accounts/inscription/"):
+        signup_final_paths = {
+            "/accounts/inscription/individu/formulaire",
+            "/accounts/inscription/residence",
+            "/accounts/inscription/hotel",
+        }
+
+        if path in signup_final_paths:
             return "signup"
 
         return None
