@@ -7,8 +7,9 @@
 <body>
   <p>Bonjour {{ user.get_full_name|default:user.username }},</p>
   <p>Merci pour votre inscription sur {{ site_name }}.</p>
-  <p>Veuillez cliquer sur le lien ci-dessous pour activer votre compte :</p>
-  <p><a href="{{ activation_link }}">Activer mon compte</a></p>
+  <p>Votre code de vérification est :</p>
+  <p style="font-size: 28px; font-weight: bold; letter-spacing: 8px;">{{ verification_code }}</p>
+  <p>Ce code est valable pendant {{ expiration_minutes }} minutes. Après vérification, votre compte sera activé et vous serez redirigé vers votre tableau de bord.</p>
   <p>Si vous n'êtes pas à l'origine de cette inscription, vous pouvez ignorer cet email.</p>
 </body>
 </html>

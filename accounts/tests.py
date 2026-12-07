@@ -1,7 +1,9 @@
-import io
+import hashlib
 import importlib
+import io
 import json
 import os
+import re
 from smtplib import SMTPException
 import tempfile
 from unittest import mock
@@ -88,6 +90,27 @@ class AccountSecurityMiddlewareTests(TestCase):
             csrf_client.post(reverse('accounts:login'), {}).status_code,
             403,
         )
+
+    @override_settings(ACCOUNT_RATE_LIMITS={
+        'login': (10, 60),
+        'signup': (10, 60),
+        'email_verification': (2, 60),
+        'email_verification_resend': (3, 60),
+    })
+    def test_email_verification_code_attempts_are_rate_limited(self):
+        verification_url = reverse('accounts:verify_activation_code')
+
+        for _ in range(2):
+            response = self.client.post(verification_url, {'code': '000000'})
+            self.assertEqual(response.status_code, 302)
+
+        limited_response = self.client.post(
+            verification_url,
+            {'code': '000000'},
+        )
+
+        self.assertEqual(limited_response.status_code, 429)
+        self.assertEqual(limited_response['Retry-After'], '60')
 
 
 class ProfileEditFormTests(TestCase):
@@ -299,12 +322,15 @@ class AccountActivationTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertFalse(response.wsgi_request.user.is_authenticated)
         self.assertEqual(len(mail.outbox), 2)
-        self.assertIn('activation', mail.outbox[0].subject.lower())
-        self.assertIn('/accounts/activer/', mail.outbox[0].body)
+        self.assertRegex(mail.outbox[0].body, r'(?<!\d)\d{6}(?!\d)')
         self.assertIn('nouvelle inscription', mail.outbox[1].subject.lower())
         created_user = User.objects.get(username='nagaro_touriste')
         self.assertFalse(created_user.is_active)
         self.assertFalse(created_user.profile.email_verified)
+        self.assertEqual(
+            self.client.session['pending_user_id'],
+            created_user.pk,
+        )
         send_sms_mock.assert_not_called()
         notification = Notification.objects.get(
             recipient=administrator,
@@ -395,9 +421,9 @@ class AccountActivationTests(TestCase):
         self.assertTrue(any('nouvelle inscription' in message.subject.lower() for message in mail.outbox))
         activation_email = next(
             message for message in mail.outbox
-            if 'activation' in message.subject.lower()
+            if 'vérification' in message.subject.lower()
         )
-        self.assertIn('/accounts/activer/', activation_email.body)
+        self.assertRegex(activation_email.body, r'(?<!\d)\d{6}(?!\d)')
         self.assertFalse(hotel_owner.is_active)
         self.assertFalse(hotel_owner.profile.email_verified)
         send_sms_mock.assert_not_called()
@@ -470,9 +496,9 @@ class AccountActivationTests(TestCase):
         self.assertTrue(any('nouvelle inscription' in message.subject.lower() for message in mail.outbox))
         activation_email = next(
             message for message in mail.outbox
-            if 'activation' in message.subject.lower()
+            if 'vérification' in message.subject.lower()
         )
-        self.assertIn('/accounts/activer/', activation_email.body)
+        self.assertRegex(activation_email.body, r'(?<!\d)\d{6}(?!\d)')
         self.assertFalse(residence_owner.is_active)
         self.assertFalse(residence_owner.profile.email_verified)
         send_sms_mock.assert_not_called()
@@ -957,10 +983,122 @@ class AccountActivationTests(TestCase):
 
         self.assertRedirects(response, reverse('accounts:inscription_pending'))
         self.assertEqual(len(mail.outbox), 1)
-        self.assertIn('activation', mail.outbox[0].subject.lower())
-        self.assertIn('/accounts/activer/', mail.outbox[0].body)
+        self.assertIn('vérification', mail.outbox[0].subject.lower())
+        self.assertRegex(mail.outbox[0].body, r'(?<!\d)\d{6}(?!\d)')
         user.profile.refresh_from_db()
         self.assertTrue(user.profile.activation_token)
+        self.assertEqual(self.client.session['pending_user_id'], user.pk)
+
+    @override_settings(
+        DEBUG=True,
+        EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+    )
+    def test_correct_email_code_activates_signs_in_and_redirects_to_dashboard(self):
+        user = User.objects.create_user(
+            username='email_code_test',
+            email='email.code@example.com',
+            password='StrongPassword123!',
+            is_active=False,
+        )
+
+        self.client.post(
+            reverse('accounts:resend_activation'),
+            {'email': user.email},
+        )
+        pending_response = self.client.get(
+            reverse('accounts:inscription_pending')
+        )
+        self.assertContains(pending_response, 'activation_code')
+        self.assertContains(pending_response, user.email)
+
+        match = re.search(r'(?<!\d)\d{6}(?!\d)', mail.outbox[0].body)
+        self.assertIsNotNone(match)
+        code = match.group()
+
+        user.profile.refresh_from_db()
+        self.assertNotEqual(user.profile.activation_token, code)
+
+        response = self.client.post(
+            reverse('accounts:verify_activation_code'),
+            {'code': code},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response['Location'], reverse('accounts:dashboard'))
+        user.refresh_from_db()
+        user.profile.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.profile.email_verified)
+        self.assertEqual(user.profile.activation_token, '')
+        self.assertEqual(
+            self.client.session['_auth_user_id'],
+            str(user.pk),
+        )
+
+        dashboard_response = self.client.get(reverse('accounts:dashboard'))
+        self.assertRedirects(
+            dashboard_response,
+            reverse('accounts:dashboard_individu'),
+        )
+
+    def test_incorrect_email_code_does_not_activate_account(self):
+        user = User.objects.create_user(
+            username='incorrect_email_code_test',
+            email='incorrect.email.code@example.com',
+            password='StrongPassword123!',
+            is_active=False,
+        )
+        user.profile.activation_token = hashlib.sha256(
+            b'123456'
+        ).hexdigest()
+        user.profile.activation_token_created_at = timezone.now()
+        user.profile.save(update_fields=[
+            'activation_token',
+            'activation_token_created_at',
+        ])
+        session = self.client.session
+        session['pending_user_id'] = user.pk
+        session.save()
+
+        response = self.client.post(
+            reverse('accounts:verify_activation_code'),
+            {'code': '654321'},
+        )
+
+        self.assertRedirects(response, reverse('accounts:inscription_pending'))
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertFalse(user.profile.email_verified)
+
+    @override_settings(ACCOUNT_VERIFICATION_CODE_MINUTES=10)
+    def test_expired_email_code_cannot_activate_account(self):
+        user = User.objects.create_user(
+            username='expired_email_code_test',
+            email='expired.email.code@example.com',
+            password='StrongPassword123!',
+            is_active=False,
+        )
+        user.profile.activation_token = hashlib.sha256(
+            b'123456'
+        ).hexdigest()
+        user.profile.activation_token_created_at = timezone.now() - timedelta(minutes=11)
+        user.profile.save(update_fields=[
+            'activation_token',
+            'activation_token_created_at',
+        ])
+        session = self.client.session
+        session['pending_user_id'] = user.pk
+        session.save()
+
+        response = self.client.post(
+            reverse('accounts:verify_activation_code'),
+            {'code': '123456'},
+        )
+
+        self.assertRedirects(response, reverse('accounts:inscription_pending'))
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertFalse(user.profile.email_verified)
 
     def test_legacy_phone_verification_endpoints_are_removed(self):
         response = self.client.get('/accounts/inscription/verify-phone/')

@@ -135,6 +135,8 @@ SECURE_CROSS_ORIGIN_OPENER_POLICY = 'same-origin'
 ACCOUNT_RATE_LIMITS = {
     'login': (10, 15 * 60),
     'signup': (5, 60 * 60),
+    'email_verification': (10, 15 * 60),
+    'email_verification_resend': (3, 15 * 60),
 }
 
 SMS_BACKEND = os.getenv('SMS_BACKEND', 'console').strip().lower()
@@ -307,6 +309,7 @@ EMAIL_TIMEOUT = int(os.getenv('EMAIL_TIMEOUT', '20'))
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', EMAIL_HOST_USER or 'no-reply@localhost')
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 ACCOUNT_ACTIVATION_DAYS = 7
+ACCOUNT_VERIFICATION_CODE_MINUTES = 10
 
 # Payment providers are opt-in outside local development and tests.
 CINETPAY_ENABLED = _environment_flag(

@@ -3,7 +3,7 @@ from django.urls import reverse_lazy
 from django.contrib.auth import views as auth_views
 from .views import (
     inscription, inscription_individu, inscription_individu_form, inscription_residence, inscription_hotel,
-    inscription_pending, activate_account,
+    inscription_pending, activate_account, verify_activation_code,
     resend_activation,
     dashboard, dashboard_individu, dashboard_residence, dashboard_hotel,
     profil, profil_user, rechercher_profils, edit_profil, account_settings, verification_docs, verification_pending, identity_document_file, upload_document, verify_profile,
@@ -25,6 +25,7 @@ urlpatterns = [
     path('inscription/residence/', inscription_residence, name='inscription_residence'),
     path('inscription/hotel/', inscription_hotel, name='inscription_hotel'),
     path('inscription/pending/', inscription_pending, name='inscription_pending'),
+    path('inscription/verify-code/', verify_activation_code, name='verify_activation_code'),
     path('inscription/resend-activation/', resend_activation, name='resend_activation'),
     path('activer/<uidb64>/<token>/', activate_account, name='activate_account'),
     

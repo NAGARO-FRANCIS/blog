@@ -4,80 +4,275 @@
 {% block title %}{% translate "Activation de votre compte" %} - Ivoire Connect{% endblock %}
 
 {% block content %}
-<div class="container" style="max-width: 700px; margin: 3rem auto; padding: 2.5rem; background: white; border-radius: 16px; box-shadow: 0 4px 15px rgba(0,0,0,0.08);">
 
-    <div style="text-align: center; margin-bottom: 2rem;">
-        <div style="font-size: 55px;">📧</div>
-        <h1 style="color: #123B63; margin-bottom: 1rem;">
-            {% translate "Vérifiez votre adresse email" %}
-        </h1>
-    </div>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <div style="background: #eff6ff; padding: 1.5rem; border-radius: 10px; margin-bottom: 1.5rem;">
-        <p>
-            {% translate "Votre inscription sur Ivoire Connect a bien été enregistrée." %}
-        </p>
+<main class="activation-page">
+    <section class="activation-card" aria-labelledby="activation-title">
+        <div class="activation-card__stripe" aria-hidden="true"></div>
 
-        <p>
-            {% translate "Pour activer votre compte, veuillez consulter votre boîte de réception et cliquer sur le lien d'activation que nous vous avons envoyé par email." %}
-        </p>
+        <div class="activation-card__content">
 
-        <p>
-            {% translate "Pensez également à vérifier votre dossier de courriers indésirables (Spam)." %}
-        </p>
-    </div>
+            <!-- Message principal -->
+            <div class="activation-hero">
+                <div class="activation-hero__icon" aria-hidden="true">📧</div>
+                <h1 id="activation-title">{% translate "Vérifiez votre adresse email" %}</h1>
+            </div>
 
-    {% if messages %}
-        <div class="messages" style="margin-bottom: 1.5rem;">
-            {% for message in messages %}
-                <div class="alert {{ message.tags }}" style="padding: 12px; border-radius: 8px; margin-bottom: 10px;">
-                    {{ message }}
+            <div class="activation-info">
+                <p>{% translate "Votre inscription sur Ivoire Connect a bien été enregistrée." %}</p>
+                {% if pending_email %}
+                    <p>{% translate "Saisissez le code de vérification à 6 chiffres reçu à" %} <strong>{{ pending_email }}</strong>. {% blocktranslate with minutes=code_expiration_minutes %}Il expire après {{ minutes }} minutes.{% endblocktranslate %} {% translate "Si vous ne l'avez pas reçu, demandez un nouveau code ci-dessous." %}</p>
+                {% else %}
+                    <p>{% translate "Un code de vérification à 6 chiffres vous sera envoyé par email. Après validation, votre compte sera activé sans intervention d'un administrateur et vous accéderez directement à votre tableau de bord." %}</p>
+                {% endif %}
+                <p class="activation-info__hint"><span aria-hidden="true">💡</span> {% translate "Pensez également à vérifier votre dossier de courriers indésirables (Spam)." %}</p>
+            </div>
+
+            <!-- Messages du serveur -->
+            {% if messages %}
+                <div class="activation-messages" role="status" aria-live="polite">
+                    {% for message in messages %}
+                        <div class="activation-message activation-message--{{ message.tags|default:'info' }}">{{ message }}</div>
+                    {% endfor %}
                 </div>
-            {% endfor %}
+            {% endif %}
+
+            {% if pending_email %}
+                <div class="activation-resend">
+                    <h2>{% translate "Saisissez votre code de vérification" %}</h2>
+                    <form method="post" action="{% url 'accounts:verify_activation_code' %}">
+                        {% csrf_token %}
+                        <label for="activation_code">{% translate "Code à 6 chiffres" %}</label>
+                        <input
+                            id="activation_code"
+                            type="text"
+                            name="code"
+                            inputmode="numeric"
+                            pattern="[0-9]{6}"
+                            minlength="6"
+                            maxlength="6"
+                            autocomplete="one-time-code"
+                            required
+                        >
+                        <button type="submit" class="activation-btn activation-btn--primary">
+                            {% translate "Vérifier et accéder à mon tableau de bord" %}
+                        </button>
+                    </form>
+                </div>
+            {% endif %}
+
+            <!-- Renvoi du code -->
+            <div class="activation-resend">
+                <h2>{% translate "Vous n'avez pas reçu le code ?" %}</h2>
+                <p>{% translate "Saisissez l'adresse email utilisée lors de votre inscription pour recevoir un nouveau code de vérification." %}</p>
+
+                <form method="post" action="{% url 'accounts:resend_activation' %}">
+                    {% csrf_token %}
+
+                    <label for="resend_activation_email">{% translate "Votre adresse email" %}</label>
+                    <input
+                        id="resend_activation_email"
+                        type="email"
+                        name="email"
+                        placeholder="vous@example.com"
+                        autocomplete="email"
+                        required
+                    >
+
+                    <button type="submit" class="activation-btn activation-btn--primary">
+                        {% translate "Recevoir un nouveau code" %}
+                    </button>
+                </form>
+            </div>
+
+            <div class="activation-footer">
+                <a href="{% url 'accounts:login' %}" class="activation-btn activation-btn--ghost">{% translate "Retour à la connexion" %}</a>
+            </div>
         </div>
-    {% endif %}
+    </section>
+</main>
 
-    <div style="border-top: 1px solid #e5e7eb; padding-top: 1.5rem;">
+<style>
+    /* ══════════════════════════════════════════════
+       Activation du compte — Ivoire Connect
+       Palette Côte d'Ivoire : orange · blanc · vert
+       Plan : 1 Base · 2 Carte · 3 Messages · 4 Renvoi du lien · 5 Boutons · 6 Responsive
+    ══════════════════════════════════════════════ */
 
-        <h3 style="color: #123B63;">
-            {% translate "Vous n'avez pas reçu l'email ?" %}
-        </h3>
+    /* ── 1. Base ── */
+    .activation-page {
+        --ci-orange: #F77F00;
+        --ci-orange-hover: #FF9122;
+        --ci-orange-soft: #FFF1E0;
+        --ci-orange-text: #8A4300;
+        --ci-green: #009E60;
+        --ci-green-deep: #0B5D3B;
+        --ci-green-soft: #E6F4EC;
+        --ci-ink: #10231A;
+        --ci-muted: #5B6B62;
+        --ci-line: #DCE5DF;
+        --ci-bg: #F3F7F4;
+        --ci-white: #FFFFFF;
+        --ci-danger: #B3261E;
+        --ci-danger-soft: #FDF1F1;
 
-        <p>
-            {% translate "Saisissez l'adresse email utilisée lors de votre inscription pour recevoir un nouveau lien d'activation." %}
-        </p>
+        display: grid;
+        place-items: start center;
+        padding: 2.5rem 1.25rem 3.5rem;
+        background: var(--ci-bg);
+        color: var(--ci-ink);
+        font: 400 15px/1.5 'Figtree', system-ui, sans-serif;
+    }
 
-        <form method="post" action="{% url 'accounts:resend_activation' %}">
-            {% csrf_token %}
+    .activation-page *,
+    .activation-page *::before,
+    .activation-page *::after { box-sizing: border-box; }
 
-            <label for="resend_activation_email">
-                {% translate "Votre adresse email" %}
-            </label>
+    .activation-page :where(h1, h2, p) { margin: 0; }
+    .activation-page :focus-visible { outline: 3px solid var(--ci-orange); outline-offset: 2px; }
 
-            <input
-                id="resend_activation_email"
-                type="email"
-                name="email"
-                placeholder="vous@example.com"
-                required
-                style="width: 100%; box-sizing: border-box; padding: 12px; margin: 10px 0 15px; border: 1px solid #d1d5db; border-radius: 8px;"
-            />
+    /* ── 2. Carte ── */
+    .activation-card {
+        width: min(100%, 700px);
+        overflow: hidden;
+        border: 1px solid var(--ci-line);
+        border-radius: 24px;
+        background: var(--ci-white);
+    }
 
-            <button
-                type="submit"
-                class="btn"
-                style="width: 100%; padding: 12px; background: #123B63; color: white; border: none; border-radius: 8px; cursor: pointer;"
-            >
-                {% translate "Renvoyer le lien d'activation" %}
-            </button>
-        </form>
-    </div>
+    .activation-card__stripe {
+        height: 8px;
+        background: linear-gradient(90deg,
+            var(--ci-orange) 0 33.33%,
+            #E9EFEB 33.33% 66.66%,
+            var(--ci-green) 66.66% 100%);
+    }
 
-    <div style="text-align: center; margin-top: 2rem;">
-        <a href="{% url 'accounts:login' %}" class="btn">
-            {% translate "Retour à la connexion" %}
-        </a>
-    </div>
+    .activation-card__content { padding: clamp(1.5rem, 6vw, 2.75rem); }
 
-</div>
+    .activation-hero { margin-bottom: 1.5rem; text-align: center; }
+
+    .activation-hero__icon {
+        display: grid;
+        place-items: center;
+        width: 72px;
+        height: 72px;
+        margin: 0 auto 1rem;
+        border-radius: 50%;
+        background: var(--ci-orange);
+        font-size: 2rem;
+    }
+
+    .activation-hero h1 {
+        font: 700 clamp(1.5rem, 4vw, 2rem)/1.2 'Bricolage Grotesque', 'Figtree', sans-serif;
+        letter-spacing: -.01em;
+        color: var(--ci-green-deep);
+    }
+
+    .activation-info {
+        display: grid;
+        gap: 0.75rem;
+        margin-bottom: 1.5rem;
+        padding: 1.25rem 1.4rem;
+        border: 1px solid #BFE0CE;
+        border-radius: 16px;
+        background: var(--ci-green-soft);
+        line-height: 1.6;
+    }
+
+    .activation-info__hint {
+        padding-top: 0.75rem;
+        border-top: 1px solid #BFE0CE;
+        color: var(--ci-green-deep);
+        font-weight: 500;
+    }
+
+    /* ── 3. Messages du serveur (success, error, warning, info) ── */
+    .activation-messages { display: grid; gap: 10px; margin-bottom: 1.5rem; }
+
+    .activation-message {
+        padding: 0.75rem 1rem;
+        border: 1px solid #BFE0CE;
+        border-radius: 12px;
+        background: var(--ci-green-soft);
+        color: var(--ci-green-deep);
+    }
+
+    .activation-message--error,
+    .activation-message--danger { border-color: #F0CACA; background: var(--ci-danger-soft); color: #8F1D17; }
+    .activation-message--warning { border-color: #F6D9B0; background: var(--ci-orange-soft); color: #6F3A00; }
+
+    /* ── 4. Renvoi du lien ── */
+    .activation-resend { padding-top: 1.5rem; border-top: 1px solid var(--ci-line); }
+
+    .activation-resend h2 {
+        margin-bottom: 6px;
+        font: 700 1.2rem/1.3 'Bricolage Grotesque', 'Figtree', sans-serif;
+        color: var(--ci-green-deep);
+    }
+
+    .activation-resend p { margin-bottom: 1rem; color: var(--ci-muted); }
+
+    .activation-resend label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; }
+
+    .activation-resend input {
+        width: 100%;
+        min-height: 48px;
+        margin-bottom: 1rem;
+        padding: 0.7rem 0.9rem;
+        border: 1.5px solid #CBD6CE;
+        border-radius: 10px;
+        background: var(--ci-white);
+        color: var(--ci-ink);
+        font: inherit;
+        transition: border-color .15s ease, box-shadow .15s ease;
+    }
+
+    .activation-resend input:hover { border-color: #9FB3A7; }
+
+    .activation-resend input:focus {
+        outline: none;
+        border-color: var(--ci-green);
+        box-shadow: 0 0 0 3px rgba(0, 158, 96, 0.2);
+    }
+
+    /* ── 5. Boutons ── */
+    .activation-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 50px;
+        padding: 0.7rem 1.5rem;
+        border: 1.5px solid transparent;
+        border-radius: 12px;
+        font: 600 16px 'Figtree', sans-serif;
+        text-align: center;
+        text-decoration: none;
+        cursor: pointer;
+        transition: background-color .15s ease, border-color .15s ease, transform .1s ease;
+    }
+
+    .activation-btn--primary { background: var(--ci-orange); color: var(--ci-ink); }
+    .activation-btn--primary:hover { background: var(--ci-orange-hover); transform: translateY(-1px); }
+
+    .activation-btn--ghost { background: transparent; color: var(--ci-green-deep); border-color: #BFE0CE; }
+    .activation-btn--ghost:hover { background: var(--ci-green-soft); border-color: var(--ci-green); }
+
+    .activation-footer { margin-top: 1.5rem; }
+
+    /* ── 6. Responsive ── */
+    @media (max-width: 580px) {
+        .activation-page { padding: 1rem 0.75rem 2.5rem; }
+        .activation-card { border-radius: 18px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .activation-page * { transition: none !important; }
+        .activation-btn--primary:hover { transform: none; }
+    }
+</style>
 {% endblock %}

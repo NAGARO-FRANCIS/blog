@@ -83,6 +83,12 @@ class AccountRateLimitMiddleware:
         if path == "/accounts/login":
             return "login"
 
+        if path == "/accounts/inscription/verify-code":
+            return "email_verification"
+
+        if path == "/accounts/inscription/resend-activation":
+            return "email_verification_resend"
+
         signup_final_paths = {
             "/accounts/inscription/individu/formulaire",
             "/accounts/inscription/residence",

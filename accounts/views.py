@@ -4,9 +4,11 @@ import secrets
 import warnings
 from PIL import Image, UnidentifiedImageError
 from django.conf import settings
+from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Avg, Q, Sum
 from django.contrib.auth.views import (
     PasswordChangeView as DjangoPasswordChangeView,
@@ -18,8 +20,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.template.loader import render_to_string
 from django.utils import timezone
-from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
-from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode
+from django.utils.encoding import force_str
 from django.utils.translation import gettext as _
 from django.views.i18n import set_language as django_set_language
 from .models import Profile, DocumentVerification, VerificationLog, ProfileVerification, Subscription
@@ -168,29 +170,25 @@ def get_client_ip(request):
     return ip
 
 
-def send_activation_email(request, user, subject='Activation de votre compte Coloc.ai'):
-    """Create a time-limited activation token and send its link by email."""
-    token = secrets.token_urlsafe(32)
+def send_verification_code_email(request, user):
+    """Create a time-limited, single-use verification code and email it."""
+    code = f'{secrets.randbelow(1_000_000):06d}'
     profile = user.profile
-    profile.activation_token = token
+    profile.activation_token = hashlib.sha256(code.encode('ascii')).hexdigest()
     profile.activation_token_created_at = timezone.now()
     profile.save(update_fields=['activation_token', 'activation_token_created_at'])
 
-    activation_path = reverse('accounts:activate_account', kwargs={
-        'uidb64': urlsafe_base64_encode(force_bytes(user.pk)),
-        'token': token,
-    })
-    activation_link = request.build_absolute_uri(activation_path)
     message = render_to_string('accounts/emails/activation_email.html', {
         'user': user,
-        'activation_link': activation_link,
+        'verification_code': code,
+        'expiration_minutes': settings.ACCOUNT_VERIFICATION_CODE_MINUTES,
         'site_name': get_current_site(request).name,
     })
     if not settings.DEBUG and settings.EMAIL_BACKEND.endswith('console.EmailBackend'):
         logger.error('Le backend email console ne peut pas vérifier une adresse en production.')
         return False
     return safe_send_mail(
-        subject,
+        'Code de vérification de votre compte Ivoire Connect',
         message,
         settings.DEFAULT_FROM_EMAIL,
         [user.email],
@@ -268,17 +266,18 @@ def inscription_individu_form(request):
                 'verification_status',
             ])
 
-            email_sent = send_activation_email(request, user)
+            request.session['pending_user_id'] = user.pk
+            email_sent = send_verification_code_email(request, user)
 
             if email_sent:
                 messages.success(
                     request,
-                    _("Votre inscription est enregistrée. Consultez votre boîte email pour activer votre compte.")
+                    _("Votre inscription est enregistrée. Consultez votre boîte email pour le code de vérification.")
                 )
             else:
                 messages.error(
                     request,
-                    _("Votre compte a été créé, mais l'email d'activation n'a pas pu être envoyé. Vous pourrez demander un nouvel envoi.")
+                    _("Votre compte a été créé, mais le code de vérification n'a pas pu être envoyé. Vous pourrez en demander un nouveau.")
                 )
 
             VerificationLog.objects.create(
@@ -295,7 +294,6 @@ def inscription_individu_form(request):
 
             request.session.pop('account_type', None)
             request.session.pop('individu_role', None)
-            request.session.pop('pending_user_id', None)
 
             return redirect('accounts:inscription_pending')
 
@@ -315,12 +313,22 @@ def inscription_individu_form(request):
     )
 
 def inscription_pending(request):
-    """Page affichée après une inscription réussie mais avant activation du compte."""
-    return render(request, 'accounts/inscription_pending.html')
+    """Page de saisie du code reçu après l'inscription."""
+    pending_email = User.objects.filter(
+        pk=request.session.get('pending_user_id')
+    ).values_list('email', flat=True).first()
+    return render(
+        request,
+        'accounts/inscription_pending.html',
+        {
+            'pending_email': pending_email,
+            'code_expiration_minutes': settings.ACCOUNT_VERIFICATION_CODE_MINUTES,
+        },
+    )
 
 
 def resend_activation(request):
-    """Permet à l'utilisateur de demander le renvoi de l'email d'activation."""
+    """Permet à l'utilisateur de demander un nouveau code de vérification."""
     if request.method == 'POST':
         email = request.POST.get('email', '').strip()
         if not email:
@@ -337,14 +345,85 @@ def resend_activation(request):
             messages.info(request, _("Ce compte est déjà activé. Vous pouvez vous connecter."))
             return redirect('accounts:login')
 
-        if send_activation_email(request, user, 'Activation de votre compte Coloc.ai - Renvoyé'):
-            messages.success(request, _("Un nouvel email d'activation a été envoyé."))
+        request.session['pending_user_id'] = user.pk
+        if send_verification_code_email(request, user):
+            messages.success(request, _("Un nouveau code de vérification a été envoyé."))
         else:
-            messages.error(request, _("L'email de vérification n'a pas pu être envoyé. Réessayez plus tard."))
+            messages.error(request, _("Le code de vérification n'a pas pu être envoyé. Réessayez plus tard."))
         return redirect('accounts:inscription_pending')
 
     # GET -> afficher la page avec formulaire simple
     return render(request, 'accounts/inscription_pending.html')
+
+
+def verify_activation_code(request):
+    """Activate and sign in a user after a valid email verification code."""
+    if request.method != 'POST':
+        return redirect('accounts:inscription_pending')
+
+    pending_user_id = request.session.get('pending_user_id')
+    if not pending_user_id:
+        messages.error(request, _("Aucune vérification n'est en attente. Demandez un nouveau code."))
+        return redirect('accounts:inscription_pending')
+
+    try:
+        user = User.objects.get(pk=pending_user_id)
+    except (User.DoesNotExist, TypeError, ValueError):
+        request.session.pop('pending_user_id', None)
+        messages.error(request, _("Le compte à vérifier est introuvable. Demandez un nouveau code."))
+        return redirect('accounts:inscription_pending')
+
+    if user.is_active:
+        request.session.pop('pending_user_id', None)
+        messages.info(request, _("Ce compte est déjà activé. Vous pouvez vous connecter."))
+        return redirect('accounts:login')
+
+    code = request.POST.get('code', '').strip()
+    with transaction.atomic():
+        profile = Profile.objects.select_for_update().filter(user=user).first()
+        if profile is None:
+            request.session.pop('pending_user_id', None)
+            messages.error(request, _("Le profil à vérifier est introuvable. Contactez le support."))
+            return redirect('accounts:inscription_pending')
+
+        created_at = profile.activation_token_created_at
+        if (
+            not created_at
+            or timezone.now() >= created_at + timezone.timedelta(
+                minutes=settings.ACCOUNT_VERIFICATION_CODE_MINUTES
+            )
+        ):
+            messages.error(request, _("Ce code a expiré. Demandez un nouveau code de vérification."))
+            return redirect('accounts:inscription_pending')
+
+        if (
+            len(code) != 6
+            or not code.isascii()
+            or not code.isdigit()
+            or not secrets.compare_digest(
+                profile.activation_token,
+                hashlib.sha256(code.encode('ascii')).hexdigest(),
+            )
+        ):
+            messages.error(request, _("Le code saisi est incorrect. Vérifiez votre email et réessayez."))
+            return redirect('accounts:inscription_pending')
+
+        profile.email_verified = True
+        profile.activation_token = ''
+        profile.activation_token_created_at = None
+        profile.save(update_fields=[
+            'email_verified',
+            'activation_token',
+            'activation_token_created_at',
+        ])
+
+        user.is_active = True
+        user.save(update_fields=['is_active'])
+
+    request.session.pop('pending_user_id', None)
+    login(request, user)
+    messages.success(request, _("Votre adresse email est vérifiée. Bienvenue sur Ivoire Connect !"))
+    return redirect('accounts:dashboard')
 
 
 def activate_account(request, uidb64, token):
@@ -414,17 +493,18 @@ def inscription_residence(request):
             profile.verification_status = 'pending'
             profile.save(update_fields=['verification_status'])
 
-            email_sent = send_activation_email(request, user)
+            request.session['pending_user_id'] = user.pk
+            email_sent = send_verification_code_email(request, user)
 
             if email_sent:
                 messages.success(
                     request,
-                    _("Votre inscription est enregistrée. Consultez votre email pour activer votre compte.")
+                    _("Votre inscription est enregistrée. Consultez votre email pour le code de vérification.")
                 )
             else:
                 messages.error(
                     request,
-                    _("Votre compte a été créé, mais l'email d'activation n'a pas pu être envoyé. Vous pourrez demander un nouvel envoi.")
+                    _("Votre compte a été créé, mais le code de vérification n'a pas pu être envoyé. Vous pourrez en demander un nouveau.")
                 )
 
             VerificationLog.objects.create(
@@ -441,7 +521,6 @@ def inscription_residence(request):
             notify_admins_of_registration(user)
 
             request.session.pop('account_type', None)
-            request.session.pop('pending_user_id', None)
             request.session.pop('pending_post_verification_redirect', None)
 
             return redirect('accounts:inscription_pending')
@@ -474,17 +553,18 @@ def inscription_hotel(request):
             profile.verification_status = 'pending'
             profile.save(update_fields=['verification_status'])
 
-            email_sent = send_activation_email(request, user)
+            request.session['pending_user_id'] = user.pk
+            email_sent = send_verification_code_email(request, user)
 
             if email_sent:
                 messages.success(
                     request,
-                    _("Votre inscription est enregistrée. Consultez votre email pour activer votre compte.")
+                    _("Votre inscription est enregistrée. Consultez votre email pour le code de vérification.")
                 )
             else:
                 messages.error(
                     request,
-                    _("Votre compte a été créé, mais l'email d'activation n'a pas pu être envoyé. Vous pourrez demander un nouvel envoi.")
+                    _("Votre compte a été créé, mais le code de vérification n'a pas pu être envoyé. Vous pourrez en demander un nouveau.")
                 )
 
             VerificationLog.objects.create(
@@ -501,7 +581,6 @@ def inscription_hotel(request):
             notify_admins_of_registration(user)
 
             request.session.pop('account_type', None)
-            request.session.pop('pending_user_id', None)
             request.session.pop('pending_post_verification_redirect', None)
 
             return redirect('accounts:inscription_pending')
