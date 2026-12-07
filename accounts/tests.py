@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
+from django.core.exceptions import ValidationError
 from django.core import mail
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -22,7 +23,7 @@ from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from PIL import Image
 
-from .forms import ProfileEditForm
+from .forms import ProfileEditForm, SignUpForm
 from .models import (
     DocumentVerification,
     Notification,
@@ -276,6 +277,17 @@ class AccountActivationTests(TestCase):
         super().setUp()
         # Isoler les compteurs anti-abus entre les tests.
         cache.clear()
+
+    def test_signup_birth_date_is_limited_to_today(self):
+        form = SignUpForm()
+        birth_date_field = form.fields['date_naissance']
+        today = timezone.localdate()
+
+        self.assertEqual(birth_date_field.widget.attrs['max'], today.isoformat())
+        self.assertEqual(birth_date_field.clean(today), today)
+        with self.assertRaises(ValidationError):
+            birth_date_field.clean(today + timedelta(days=1))
+
     @override_settings(
         DEBUG=True,
         EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',

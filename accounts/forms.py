@@ -3,11 +3,13 @@ import email
 from django import forms
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User
+from django.core.validators import MaxValueValidator
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from .models import Profile, ProfessionalProfile
 from io import BytesIO
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
 from PIL import Image
 
 
@@ -174,6 +176,13 @@ class SignUpForm(UserCreationForm):
             'type_piece_identite',
             'numero_piece_identite',
         ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        today = timezone.localdate()
+        birth_date_field = self.fields['date_naissance']
+        birth_date_field.validators.append(MaxValueValidator(today))
+        birth_date_field.widget.attrs['max'] = today.isoformat()
 
     def clean_numero_piece_identite(self):
         numero = self.cleaned_data.get('numero_piece_identite')
