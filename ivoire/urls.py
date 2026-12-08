@@ -20,7 +20,7 @@ from django.urls import include, path
 from colocation.views import home
 from accounts.views import set_account_language
 from .media import media_file
-
+from logement.webhooks import saspay_webhook
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('i18n/setlang/', set_account_language, name='set_language'),
@@ -33,4 +33,5 @@ urlpatterns = [
     path("admin-ivoire/", include("adminpanel.urls")),
     path('ivoire-finance/', include('financepanel.urls')),
     path('media/<path:path>', media_file, name='media_file'),
+    path('webhooks/saspay/', saspay_webhook, name='saspay_webhook'),
 ]
